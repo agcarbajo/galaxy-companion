@@ -1,0 +1,13 @@
+[Unit]
+Description=Galaxy Companion: copy the Samsung product code for the device picture
+# Once: the factory product code never changes.
+ConditionPathExists=!/var/lib/galaxy-companion/product-code
+After=local-fs.target systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+# Mounts EFS read-only without journal replay, copies imei/prodcode.dat, unmounts.
+ExecStart=/usr/libexec/galaxy-companion-product-code
+
+[Install]
+WantedBy=multi-user.target

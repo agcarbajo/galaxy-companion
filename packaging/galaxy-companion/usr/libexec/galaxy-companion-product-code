@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Copy the device's Samsung product code for Galaxy Companion's device picture.
+
+Samsung writes each device's full product code (model, colour, region, e.g.
+SM-T970NDBEEUX) at the factory to its EFS partition, file imei/prodcode.dat;
+One UI reads it as ril.product_code. EFS is only readable by root, so this
+runs once as a system service: it mounts the partition read-only without
+journal replay (nothing on it is ever written), copies the code to a
+world-readable file and unmounts.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+OUT = Path("/var/lib/galaxy-companion/product-code")
+LABELS = ("sec_efs", "efs", "EFS")
+CODE = re.compile(r"SM-[A-Z0-9]{4,20}")
+
+
+def read_from(device):
+    with tempfile.TemporaryDirectory(prefix="gc-efs-") as mnt:
+        if subprocess.run(["mount", "-t", "ext4", "-o", "ro,noload,nodev,nosuid,noexec", device, mnt],
+                          capture_output=True).returncode:
+            return ""
+        try:
+            raw = (Path(mnt) / "imei/prodcode.dat").read_bytes()
+        except OSError:
+            raw = b""
+        finally:
+            subprocess.run(["umount", mnt], capture_output=True)
+    code = raw.split(b"\0")[0].decode("ascii", "replace").strip()
+    return code if CODE.fullmatch(code) else ""
+
+
+def main():
+    if OUT.is_file() and OUT.stat().st_size:
+        return 0
+    for label in LABELS:
+        device = Path("/dev/disk/by-partlabel") / label
+        if not device.exists():
+            continue
+        code = read_from(os.path.realpath(device))
+        if code:
+            OUT.parent.mkdir(parents=True, exist_ok=True)
+            tmp = OUT.with_suffix(".tmp")
+            tmp.write_text(code + "\n", encoding="ascii")
+            tmp.chmod(0o644)
+            tmp.replace(OUT)
+            print(f"Product code {code} from {label}", flush=True)
+            return 0
+    print("No Samsung product code found", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

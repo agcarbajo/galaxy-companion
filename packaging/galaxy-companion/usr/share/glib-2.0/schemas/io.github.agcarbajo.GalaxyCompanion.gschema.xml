@@ -4,6 +4,8 @@
        there carry over unchanged when this package replaces it. -->
   <schema id="io.github.agcarbajo.GalaxyCompanion" path="/io/github/agcarbajo/TabCompanion/">
     <key name="weekly-update-checks" type="b"><default>false</default></key>
+    <!-- Home page: the device's official picture from Samsung's servers, downloaded once -->
+    <key name="official-device-image" type="b"><default>true</default></key>
     <!-- Status LED: rules as a JSON list (see led_rules.py); empty = defaults. -->
     <key name="led-enabled" type="b"><default>true</default></key>
     <key name="led-rules" type="s"><default>''</default></key>

@@ -5,6 +5,7 @@ import threading
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from . import app_update
+from . import device_image
 from . import system_summary
 from . import update_bundle
 from .i18n import _
@@ -26,6 +27,9 @@ def info_row(title, value):
 
 
 class HomePage(Adw.PreferencesPage):
+    # 330 px source; the icon it replaces is 160
+    IMAGE_SIZE = 220
+
     def __init__(self, window):
         super().__init__()
         self.window = window
@@ -43,7 +47,9 @@ class HomePage(Adw.PreferencesPage):
         icon.update_property([Gtk.AccessibleProperty.LABEL], [{
             "tablet": _("Tablet"), "phone": _("Phone"), "foldable": _("Foldable"),
         }.get(device.form_factor, _("Phone"))])
+        self.hero_icon = icon
         hero.append(icon)
+        self._show_device_image(window, device)
         hero.append(Gtk.Label(label=device.name, wrap=True, justify=Gtk.Justification.CENTER,
                               css_classes=["title-1"]))
         if device.model:
@@ -113,6 +119,45 @@ class HomePage(Adw.PreferencesPage):
         self.update_row.set_subtitle(subtitle or _("Version {version}").format(
             version=app_update.shown_version(version)))
         self._button(_("Check for Updates"), self._check)
+
+    def _show_device_image(self, window, device):
+        """Samsung's picture of this device in place of the generic icon: the
+        cached one at once, else downloaded in the background."""
+        if not window.settings.get_boolean("official-device-image"):
+            return
+        code = device_image.product_code(device)
+        if not device.model and not code:
+            return
+        path = device_image.cached(device.model, code)
+        if path:
+            self._set_device_image(path)
+            return
+
+        def worker():
+            try:
+                found = device_image.fetch(device.model, code)
+            except (OSError, ValueError, KeyError, StopIteration) as error:
+                print(f"No device image: {error}", flush=True)
+                return
+            GLib.idle_add(self._set_device_image, found)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_device_image(self, path):
+        icon = self.hero_icon
+        parent = icon.get_parent()
+        if parent is None:
+            return False
+        picture = Gtk.Picture.new_for_filename(str(path))
+        picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+        picture.set_can_shrink(True)
+        picture.set_size_request(self.IMAGE_SIZE, self.IMAGE_SIZE)
+        picture.set_margin_bottom(12)
+        picture.update_property([Gtk.AccessibleProperty.LABEL], [self.window.device.name])
+        parent.insert_child_after(picture, icon)
+        parent.remove(icon)
+        self.hero_icon = picture
+        return False
 
     def _update_clicked(self, _button):
         self._action()

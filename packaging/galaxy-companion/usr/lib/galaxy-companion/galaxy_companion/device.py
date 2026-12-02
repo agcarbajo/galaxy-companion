@@ -82,6 +82,7 @@ class Device:
     notification_led: dict = field(default_factory=dict)
     charge_limit: dict = field(default_factory=dict)
     bixby_key: dict = field(default_factory=dict)
+    device_image: dict = field(default_factory=dict)
     port: dict = field(default_factory=dict)
     profile_path: str = ""
 
@@ -229,6 +230,7 @@ def build(data, compatible=(), model="", detected=frozenset()):
         notification_led=data.get("notification_led", {}),
         charge_limit=data.get("charge_limit", {}),
         bixby_key=data.get("bixby_key", {}),
+        device_image=data.get("device_image", {}),
         port=data.get("port", {}),
         profile_path=data.get("profile_path", ""),
     )
