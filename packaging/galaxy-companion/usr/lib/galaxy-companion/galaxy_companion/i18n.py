@@ -17,12 +17,13 @@ TRANSLATIONS = {**TRANSLATIONS, **KEYBOARD_TRANSLATIONS}
 DOMAIN = "galaxy-companion"
 LOCALE_DIR = "/usr/share/locale"
 # Where the desktop's own translations live (Ubuntu's language packs use the
-# second); gnome-shell's catalogue says which languages the desktop shows.
+# second); the shell's catalogue says which languages the desktop shows:
+# GNOME Shell's, or Plasma's (plasmashell, kwin) for the KDE front end.
 # GALAXY_COMPANION_DESKTOP_LOCALE_DIRS (":"-separated) replaces them in tests.
 DESKTOP_LOCALE_DIRS = tuple(filter(None, os.environ.get(
     "GALAXY_COMPANION_DESKTOP_LOCALE_DIRS",
     "/usr/share/locale:/usr/share/locale-langpack").split(":")))
-DESKTOP_DOMAIN = "gnome-shell"
+DESKTOP_DOMAINS = ("gnome-shell", "plasmashell", "kwin")
 
 
 def _candidates():
@@ -44,8 +45,9 @@ def _candidates():
 
 def _desktop_speaks(*names):
     return any(os.path.exists(os.path.join(directory, name, "LC_MESSAGES",
-                                           DESKTOP_DOMAIN + ".mo"))
-               for directory in DESKTOP_LOCALE_DIRS for name in names)
+                                           domain + ".mo"))
+               for directory in DESKTOP_LOCALE_DIRS for name in names
+               for domain in DESKTOP_DOMAINS)
 
 
 def desktop_language():

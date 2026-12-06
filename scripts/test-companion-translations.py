@@ -9,6 +9,7 @@ import gettext
 import importlib
 import os
 from pathlib import Path
+import re
 import shutil
 import string
 import sys
@@ -68,14 +69,31 @@ class TranslationTests(unittest.TestCase):
                         self.assertEqual([(e.tag, e.attrib) for e in original.iter()],
                                          [(e.tag, e.attrib) for e in translated.iter()])
 
-    def desktop(self, *languages):
-        """A desktop whose GNOME Shell is translated into these languages."""
+    def desktop(self, *languages, shell="gnome-shell"):
+        """A desktop whose shell is translated into these languages."""
         root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, root)
         for language in languages:
             os.makedirs(os.path.join(root, language, "LC_MESSAGES"))
-            open(os.path.join(root, language, "LC_MESSAGES", "gnome-shell.mo"), "wb").close()
+            open(os.path.join(root, language, "LC_MESSAGES", shell + ".mo"), "wb").close()
         return root
+
+    def test_language_follows_a_plasma_desktop_too(self):
+        # No GNOME Shell on Plasma: its own shell's catalogue tells the language
+        for shell in ("plasmashell", "kwin"):
+            self.assertEqual(self.language({"LANG": "es_ES.UTF-8"}, self.desktop("es", shell=shell)), "es")
+        importlib.reload(i18n)
+
+    def test_kde_front_end_strings_are_translated(self):
+        kde = SOURCE.parent / "galaxy_companion_kde"
+        text = "".join(p.read_text(encoding="utf-8") for p in sorted((kde / "qml").iterdir())
+                       if p.suffix in (".qml", ".js"))
+        wanted = set(re.findall(r'\btr\("([^"]*)"\)', text))
+        for title, subtitle in re.findall(r'\("[a-z-]+", "([^"]+)", "([^"]+)"\)',
+                                          (kde / "main.py").read_text(encoding="utf-8")):
+            wanted |= {title, subtitle}
+        catalogues = (i18n.TRANSLATIONS, FP_ES, UP_ES, FP, UP)
+        self.assertEqual(sorted(m for m in wanted if not any(m in c for c in catalogues)), [])
 
     def language(self, environ, root):
         keep = {key: "" for key in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG")}
