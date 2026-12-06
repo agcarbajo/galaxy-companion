@@ -26,20 +26,20 @@ Kirigami.ApplicationWindow {
         actions: [
             Kirigami.Action {
                 text: catalogue.tr("Home")
-                icon.name: "go-home"
+                icon.name: "go-home-symbolic"
                 checked: root.currentPage === "home"
                 onTriggered: root.show("home")
             },
             Kirigami.Action {
                 text: "S Pen"
-                icon.name: "input-tablet"
+                icon.name: "galaxy-companion-spen-symbolic"
                 visible: root.hasPen
                 checked: root.currentPage === "pen"
                 onTriggered: root.show("pen")
             },
             Kirigami.Action {
                 text: catalogue.tr("Haptics")
-                icon.name: "preferences-desktop-notification-bell"
+                icon.name: "galaxy-companion-vibration-symbolic"
                 visible: catalogue.has("haptics")
                 checked: root.currentPage === "haptics"
                 onTriggered: root.show("haptics")

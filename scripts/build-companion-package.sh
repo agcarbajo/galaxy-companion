@@ -33,9 +33,8 @@ EOF
 glib-compile-resources --sourcedir="$resource_dir" \
 	--target="$resource_dir/io.github.agcarbajo.GalaxyCompanion.gresource" \
 	"$resource_dir/io.github.agcarbajo.GalaxyCompanion.gresource.xml"
-rm "$resource_dir/io.github.agcarbajo.GalaxyCompanion.gresource.xml" \
-	"$resource_dir/spen-tip-left.svg" \
-	"$resource_dir/spen-tip-right.svg"
+# The drawings stay as files too: the KDE front end (Qt) cannot read a GResource.
+rm "$resource_dir/io.github.agcarbajo.GalaxyCompanion.gresource.xml"
 
 # Load the resource before Python starts importing the UI.
 sed -i '5i\from gi.repository import Gio\nGio.resources_register(Gio.Resource.load("/usr/share/galaxy-companion/io.github.agcarbajo.GalaxyCompanion.gresource"))' \

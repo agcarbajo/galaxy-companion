@@ -24,7 +24,7 @@ FormCard.FormCardPage {
         visible: catalogue.deviceImage === ""
         implicitWidth: Kirigami.Units.iconSizes.enormous
         implicitHeight: implicitWidth
-        source: catalogue.formFactor === "phone" ? "smartphone" : "tablet"
+        source: "galaxy-companion-" + catalogue.formFactor
     }
     Kirigami.Heading {
         Layout.alignment: Qt.AlignHCenter
@@ -42,19 +42,19 @@ FormCard.FormCardPage {
             visible: !hardware.available
             text: catalogue.tr("Hardware service not running")
             description: "galaxy-companion-hardware.service"
-            icon.name: "dialog-warning"
+            icon.name: "dialog-warning-symbolic"
         }
         FormCard.FormTextDelegate {
             visible: hardware.available && catalogue.has("spen")
             text: "S Pen"
             description: Pen.describe(hardware, function (t) { return catalogue.tr(t) })
-            icon.name: "input-tablet"
+            icon.name: "galaxy-companion-spen-symbolic"
         }
         FormCard.FormTextDelegate {
             visible: hardware.available && catalogue.has("keyboard-cover")
             text: catalogue.tr("Keyboard cover")
             description: hardware.keyboardPresent ? hardware.keyboardName : catalogue.tr("Not attached")
-            icon.name: "input-keyboard"
+            icon.name: "input-keyboard-symbolic"
         }
     }
 }

@@ -27,12 +27,31 @@ FormCard.FormCardPage {
         }
     }
 
+    // Which way the docked pen points, as the GNOME app draws it, where the
+    // device reports it; the pen icon otherwise (a pen out of its silo, or a
+    // device without a silo or without the orientation sensor)
+    readonly property string orientation: hardware.penOrientation
+    readonly property bool showsOrientation: catalogue.has("spen-dock")
+        && (orientation === "tip-left" || orientation === "tip-right")
+
+    Image {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: Kirigami.Units.largeSpacing * 2
+        Layout.fillWidth: true
+        Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+        Layout.preferredHeight: Kirigami.Units.gridUnit * 5
+        visible: page.showsOrientation
+        source: page.showsOrientation ? catalogue.penArt(page.orientation) : ""
+        sourceSize.width: 760
+        fillMode: Image.PreserveAspectFit
+    }
     Kirigami.Icon {
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: Kirigami.Units.largeSpacing * 2
-        implicitWidth: Kirigami.Units.iconSizes.enormous
+        visible: !page.showsOrientation
+        implicitWidth: Kirigami.Units.iconSizes.huge
         implicitHeight: implicitWidth
-        source: "input-tablet"
+        source: "galaxy-companion-spen-symbolic"
     }
     Kirigami.Heading {
         Layout.alignment: Qt.AlignHCenter
@@ -47,7 +66,7 @@ FormCard.FormCardPage {
             background: null
             contentItem: RowLayout {
                 Kirigami.Icon {
-                    source: hardware.penCharging ? "battery-charging" : "battery-good"
+                    source: hardware.penCharging ? "battery-good-charging-symbolic" : "battery-good-symbolic"
                     implicitWidth: Kirigami.Units.iconSizes.smallMedium
                     implicitHeight: implicitWidth
                 }
@@ -71,12 +90,12 @@ FormCard.FormCardPage {
             visible: !hardware.bluetoothAvailable
             text: tr("Bluetooth is turned off")
             description: tr("Turn on Bluetooth to use S Pen remote features.")
-            icon.name: "network-bluetooth-inactive"
+            icon.name: "network-bluetooth-inactive-symbolic"
         }
         FormCard.FormSwitchDelegate {
             text: tr("Enable S Pen remote features")
             description: tr("When disabled, Bluetooth disconnects and the S Pen remains available for writing.")
-            icon.name: "network-bluetooth"
+            icon.name: "network-bluetooth-symbolic"
             enabled: hardware.bluetoothAvailable
             checked: page.remoteOn
             onToggled: companionSettings.setBool("spen-remote-enabled", checked)

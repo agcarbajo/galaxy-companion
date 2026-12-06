@@ -48,7 +48,7 @@ FormCard.AbstractFormDelegate {
                 onActivated: companionSettings.setString(root.key, root.choices[currentIndex].id)
             }
             QQC2.Button {
-                icon.name: "media-playback-start"
+                icon.name: "media-playback-start-symbolic"
                 display: QQC2.AbstractButton.IconOnly
                 text: catalogue.tr("Try it")
                 enabled: root.current !== "nothing"
@@ -78,7 +78,7 @@ FormCard.AbstractFormDelegate {
             QQC2.Button {
                 id: record
                 checkable: true
-                icon.name: "media-record"
+                icon.name: "media-record-symbolic"
                 text: checked ? catalogue.tr("Press the keys…") : catalogue.tr("Record keys")
                 property var codes: []
                 Keys.onPressed: (event) => {

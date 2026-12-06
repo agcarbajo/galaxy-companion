@@ -25,6 +25,10 @@ except ImportError:
     device_image = None
 
 APP_ID = "io.github.agcarbajo.GalaxyCompanion"
+# <prefix>/share/galaxy-companion next to <prefix>/lib/galaxy-companion: the
+# S Pen drawings the GNOME app also reads (from a GResource built from them)
+ART_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "..", "..", "..", "share", "galaxy-companion"))
 SCHEMA = "io.github.agcarbajo.GalaxyCompanion"
 HW_BUS = "io.github.agcarbajo.GalaxyCompanion.Hardware"
 HW_PATH = "/io/github/agcarbajo/GalaxyCompanion/Hardware"
@@ -247,6 +251,14 @@ class Catalogue(QObject):
                     for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()]
             self._apps = sorted(apps, key=lambda a: a["name"].lower())
         return self._apps
+
+    @Slot(str, result=str)
+    def penArt(self, orientation):
+        """The GNOME app's drawing of the docked pen for tip-left or
+        tip-right, as a file URL; empty for anything else."""
+        if orientation not in ("tip-left", "tip-right"):
+            return ""
+        return QUrl.fromLocalFile(os.path.join(ART_DIR, f"spen-{orientation}.svg")).toString()
 
     @Slot(str, result=str)
     def tr(self, text):

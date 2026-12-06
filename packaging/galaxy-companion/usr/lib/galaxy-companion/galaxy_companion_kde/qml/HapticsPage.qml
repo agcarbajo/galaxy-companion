@@ -10,7 +10,7 @@ FormCard.FormCardPage {
         FormCard.FormTextDelegate {
             visible: !hardware.hapticsAvailable
             text: catalogue.tr("No vibration motor found")
-            icon.name: "dialog-warning"
+            icon.name: "dialog-warning-symbolic"
         }
         SettingSwitch {
             key: "keyboard-haptics-enabled"
@@ -30,7 +30,7 @@ FormCard.FormCardPage {
         }
         FormCard.FormButtonDelegate {
             text: catalogue.tr("Test vibration")
-            icon.name: "media-playback-start"
+            icon.name: "media-playback-start-symbolic"
             enabled: hardware.hapticsAvailable
             onClicked: hardware.vibrate(66, 65535)
         }
