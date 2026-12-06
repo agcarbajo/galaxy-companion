@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] /
 from galaxy_companion import main, update_monitor as monitor, update_page
 from galaxy_companion.window import CompanionWindow
 
-main._ = update_page._ = lambda text: text
+main._ = update_page._ = update_page.update_flow._ = lambda text: text
 Adw.init()
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
@@ -55,7 +55,7 @@ def drain(seconds=0.5):
 
 with tempfile.TemporaryDirectory() as cache, patch.dict("os.environ", XDG_CACHE_HOME=cache), \
      patch.object(monitor.bundle, "current", return_value={"version": "1.3.0", "tag": "v1.3.0"}), \
-     patch.object(update_page, "status", return_value={"state": "idle"}):
+     patch.object(update_page.update_flow, "status", return_value={"state": "idle"}):
     app = main.CompanionApplication()
     app.register(None)
     with patch.object(main.update_bundle, "release") as request:

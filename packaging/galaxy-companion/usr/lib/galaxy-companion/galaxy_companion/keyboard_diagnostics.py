@@ -164,3 +164,104 @@ def collect_session():
     report["hardware_service"] = command(["systemctl", "--user", "show", "galaxy-companion-hardware.service",
         "-p", "ActiveState", "-p", "SubState", "-p", "Result", "-p", "NRestarts"])
     return report
+
+
+# -- the windows' "Save keyboard cover logs" (GTK and Qt) --------------------------------
+
+COLLECTOR = "/usr/libexec/galaxy-companion-keyboard-diagnostics"
+HARDWARE_BUS = "io.github.agcarbajo.GalaxyCompanion.Hardware"
+HARDWARE_PATH = "/io/github/agcarbajo/GalaxyCompanion/Hardware"
+
+
+def record_report(on_capturing, on_done):
+    """Collect a cover report on a thread: authorize the collector through
+    polkit, record key events for 20 s through the hardware service, and
+    combine them with this session's view.  Through the GLib main loop it
+    calls on_capturing() once recording starts, then on_done(text, error);
+    both None when the authorization dialog was dismissed."""
+    import datetime
+    import threading
+
+    from gi.repository import Gio, GLib
+
+    def worker():
+        try:
+            report = {"created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                      "session": collect_session()}
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+            def capture_call(method):
+                return bus.call_sync(HARDWARE_BUS, HARDWARE_PATH, HARDWARE_BUS, method, None, None,
+                                     Gio.DBusCallFlags.NONE, 3000, None)
+            started = False
+            with subprocess.Popen(["pkexec", COLLECTOR, "--record-keys"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  text=True, encoding="utf-8") as process:
+                timeout = threading.Timer(120, process.kill)
+                timeout.start()
+                try:
+                    authorized = process.stdout.readline()
+                    if not authorized:
+                        _out, error = process.communicate()
+                        if process.returncode == 126:
+                            GLib.idle_add(lambda: on_done(None, None) and False)
+                            return
+                        raise RuntimeError(error.strip() or "Diagnostic authorization failed")
+                    if json.loads(authorized).get("event") != "authorized":
+                        raise RuntimeError("Unexpected collector response")
+                    capture_call("BeginKeyboardCapture")
+                    started = True
+                    GLib.idle_add(lambda: on_capturing() and False)
+                    output, error = process.communicate(input="start\n", timeout=90)
+                    keys = json.loads(capture_call("FinishKeyboardCapture").unpack()[0])
+                    started = False
+                    if process.returncode:
+                        raise RuntimeError(error.strip() or "Collector failed")
+                    report["system"] = json.loads(output)
+                    report["keyboard_capture"] = keys
+                finally:
+                    timeout.cancel()
+                    if process.poll() is None:
+                        process.kill()
+                    if started:
+                        try:
+                            capture_call("FinishKeyboardCapture")
+                        except GLib.Error:
+                            pass  # Service expires the buffer even if the UI vanishes.
+            text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+            GLib.idle_add(lambda: on_done(text, None) and False)
+        except Exception as error:
+            message = str(error)
+            GLib.idle_add(lambda: on_done(None, message) and False)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def save_report(text):
+    """Write a report into the user's diagnostics folder; returns its path."""
+    import datetime
+    import tempfile
+
+    from gi.repository import GLib
+
+    documents = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
+    destinations = [Path(documents or Path.home()) / "Galaxy Companion" / "Diagnostics",
+                    Path.home() / ".local/state/galaxy-companion/diagnostics"]
+    last_error = None
+    for directory in destinations:
+        try:
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            prefix = "keyboard-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-"
+            fd, filename = tempfile.mkstemp(prefix=prefix, suffix=".json", dir=directory)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            except Exception:
+                os.unlink(filename)
+                raise
+            return Path(filename)
+        except OSError as error:
+            last_error = error
+    raise last_error

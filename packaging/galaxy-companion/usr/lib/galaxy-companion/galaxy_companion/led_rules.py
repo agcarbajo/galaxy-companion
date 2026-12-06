@@ -220,3 +220,130 @@ def in_quiet_hours(hour, start, end):
     if start == end:
         return False
     return start <= hour < end if start < end else hour >= start or hour < end
+
+
+# -- editing, for the settings windows (GTK and Qt) -----------------------------------
+
+HARDWARE_BUS = "io.github.agcarbajo.GalaxyCompanion.Hardware"
+HARDWARE_PATH = "/io/github/agcarbajo/GalaxyCompanion/Hardware"
+
+
+class RuleList:
+    """The led-rules setting as a list both windows edit the same way.
+
+    Every change is saved at once; the window reloads from the setting's
+    "changed" signal, so another window or gsettings stays in step.
+    """
+
+    def __init__(self, settings):
+        self.settings = settings
+        self.reload()
+
+    def reload(self):
+        self.rules = load(self.settings.get_string("led-rules"))
+        return self.rules
+
+    def save(self):
+        self.settings.set_string("led-rules", dump(self.rules))
+
+    def index_of(self, rule):
+        return next((i for i, item in enumerate(self.rules) if item["id"] == rule["id"]), -1)
+
+    def changed(self, rule):
+        index = self.index_of(rule)
+        if index >= 0:
+            self.rules[index] = dict(rule)
+            self.save()
+
+    def toggle(self, rule, active):
+        if rule["enabled"] != active:
+            rule["enabled"] = active
+            self.changed(rule)
+
+    def move(self, rule, step):
+        index = self.index_of(rule)
+        target = index + step
+        if index >= 0 and 0 <= target < len(self.rules):
+            self.rules[index], self.rules[target] = self.rules[target], self.rules[index]
+            self.save()
+
+    def move_to(self, rule_id, index):
+        current = self.index_of({"id": rule_id})
+        if current < 0 or index < 0 or current == index:
+            return False
+        self.rules.insert(index, self.rules.pop(current))
+        self.save()
+        return True
+
+    def delete(self, rule):
+        self.rules = [item for item in self.rules if item["id"] != rule["id"]]
+        self.save()
+
+    def add(self):
+        """A new rule at the top, saved, for the window to open."""
+        rule = new_rule("notification", color="#9141ac", effect="breathe")
+        self.rules.insert(0, rule)
+        self.save()
+        return rule
+
+    def reset(self):
+        self.settings.reset("led-rules")
+
+    def row(self, rule):
+        """(title, subtitle) of a rule in the list."""
+        if rule["condition"] in ADVANCED and not self.settings.get_boolean("led-advanced"):
+            return title(rule), _("Ignored: custom conditions are off")
+        return title(rule), subtitle(rule)
+
+    def conditions(self, rule):
+        """(key, translated label) a rule may choose: custom conditions only
+        with the advanced switch on, or when the rule already uses one, so
+        editing it never silently changes it."""
+        advanced = self.settings.get_boolean("led-advanced") or rule["condition"] in ADVANCED
+        return [(key, _(label)) for key, label in CONDITIONS if advanced or key not in ADVANCED]
+
+
+def notification_apps(rule=None):
+    """(app id without .desktop, name) a notification rule can name: "any
+    app" first, then the menus' apps, then the rule's own if it is gone."""
+    from .page_models import applications
+
+    apps = {app_id.removesuffix(".desktop"): name for app_id, name, _icon in applications()}
+    found = [("", _("Any app"))] + sorted(apps.items(), key=lambda item: item[1].casefold())
+    if rule and rule["app"] and rule["app"] not in dict(found):
+        found.append((rule["app"], rule["app_name"] or rule["app"]))
+    return found
+
+
+def battery_range(rule, low, high, moved):
+    """Store a battery range; the other end follows the one the user moved
+    ("min" or "max"), so the range never turns inside out."""
+    if low > high:
+        if moved == "min":
+            high = low
+        else:
+            low = high
+    rule["battery_min"], rule["battery_max"] = int(low), int(high)
+    return rule["battery_min"], rule["battery_max"]
+
+
+def preview(rule):
+    """Show `rule` on the LED for a few seconds; None ends a try."""
+    from gi.repository import Gio, GLib
+
+    try:
+        Gio.bus_get_sync(Gio.BusType.SESSION, None).call(
+            HARDWARE_BUS, HARDWARE_PATH, HARDWARE_BUS, "PreviewLed",
+            GLib.Variant("(s)", (json.dumps(rule) if rule is not None else "",)),
+            None, Gio.DBusCallFlags.NONE, 5000, None, None)
+    except GLib.Error:
+        pass
+
+
+def hour(value):
+    return f"{int(value):02d}:00"
+
+
+def quiet_hours(settings):
+    return _("From {start} to {end}").format(start=hour(settings.get_int("led-quiet-start")),
+                                             end=hour(settings.get_int("led-quiet-end")))

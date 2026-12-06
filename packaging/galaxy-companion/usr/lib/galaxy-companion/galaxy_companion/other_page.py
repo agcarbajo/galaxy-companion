@@ -1,16 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Settings that fit no other page.  The page exists only when one applies."""
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gtk
 
 from . import charge_limit
 from . import device
+from . import page_models
 from .i18n import _
 
-CHARGE_HELPER = "/usr/libexec/galaxy-companion-charge-limit"
-
-
 def has_options():
-    return charge_limit.available() or device.current().has("bixby-key")
+    return page_models.has_other_options(device.current())
 
 
 class OtherPage(Adw.PreferencesPage):
@@ -30,11 +28,8 @@ class OtherPage(Adw.PreferencesPage):
         """The same actions and chooser as the S Pen button."""
         group = Adw.PreferencesGroup(title=_("Bixby button"), description=_(
             "Choose what the side button below the volume keys does."))
-        for gesture, title, subtitle in (
-                ("single-press", _("Single press"), _("Press and release the Bixby button")),
-                ("double-press", _("Double press"), _("Press the button twice")),
-                ("long-press", _("Press and hold"), _("Keep the button pressed"))):
-            group.add(self.window._action_row(f"bixby-{gesture}", title, subtitle))
+        for setting, title, subtitle in page_models.action_rows("bixby-", page_models.BIXBY_GESTURES):
+            group.add(self.window._action_row(setting, title, subtitle))
         return group
 
     # -- battery charge limit --------------------------------------------------
@@ -64,22 +59,10 @@ class OtherPage(Adw.PreferencesPage):
         if self._applying:
             return
         enabled = self.limit_switch.get_active()
-        limit = self.levels[self.limit_level.get_selected()]
         # The level only matters while limiting is on.
         self.limit_level.set_visible(enabled)
-        try:
-            process = Gio.Subprocess.new(["pkexec", CHARGE_HELPER, "set", "on" if enabled else "off", str(limit)],
-                                         Gio.SubprocessFlags.STDERR_SILENCE)
-        except GLib.Error:
-            self._restore()
-            return
-        process.wait_check_async(None, self._limit_applied)
-
-    def _limit_applied(self, process, result):
-        try:
-            process.wait_check_finish(result)
-        except GLib.Error:
-            self._restore()
+        charge_limit.request(enabled, self.levels[self.limit_level.get_selected()],
+                             lambda ok: None if ok else self._restore())
 
     def _restore(self):
         """Show what is really in effect after a refused or failed change."""

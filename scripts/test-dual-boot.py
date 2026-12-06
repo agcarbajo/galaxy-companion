@@ -420,14 +420,28 @@ class WindowTextTests(unittest.TestCase):
         self.assertIn("boot, dtbo", boot_sets.describe({"code": "unsaved", "parts": ["boot", "dtbo"]}))
         self.assertEqual(boot_sets.describe({"message": "from an older helper"}), "from an older helper")
 
-    def test_icons_follow_the_kind(self):
-        import gi
-        gi.require_version("Gtk", "4.0")
-        gi.require_version("Adw", "1")
-        from galaxy_companion.window import CompanionWindow as Window
-        self.assertEqual(Window._icon_for({"id": "x", "kind": "linux"}), "computer-symbolic")
-        self.assertEqual(Window._icon_for({"id": "ubuntu"}), "computer-symbolic")
-        self.assertEqual(Window._icon_for({"id": "lineage", "kind": "android"}), "phone-symbolic")
+    def test_kind_decides_the_icon(self):
+        from galaxy_companion import page_models
+        self.assertEqual(page_models.boot_system_kind({"id": "x", "kind": "linux"}), "linux")
+        self.assertEqual(page_models.boot_system_kind({"id": "ubuntu"}), "linux")
+        self.assertEqual(page_models.boot_system_kind({"id": "lineage", "kind": "android"}), "android")
+
+    def test_page_view_of_a_reading(self):
+        from galaxy_companion import page_models
+        self.assertEqual(page_models.boot_view({"error": "boom"})["face"], "error")
+        self.assertEqual(page_models.boot_view({"sets": [{"id": "ubuntu"}]})["face"], "empty")
+        view = page_models.boot_view({
+            "current": "ubuntu",
+            "sets": [{"id": "android", "label": "Android", "complete": True},
+                     {"id": "ubuntu", "label": "Ubuntu", "complete": True}],
+            "storage": {"linux": {"total": 200e9, "used": 50e9, "known": True},
+                        "android": {"total": 300e9}}})
+        self.assertEqual([(r["id"], r["state"]) for r in view["rows"]], [("ubuntu", "current"), ("android", "ready")])
+        self.assertFalse(view["unknown"])
+        self.assertEqual([part for _f, part in view["storage"]["segments"]], ["used", "free", "android"])
+        self.assertAlmostEqual(sum(f for f, _p in view["storage"]["segments"]), 1.0)
+        self.assertEqual(page_models.disk_size(512e9), "512 GB")
+        self.assertEqual(page_models.disk_size(12.34e9), "12.3 GB")
 
 
 if __name__ == "__main__":

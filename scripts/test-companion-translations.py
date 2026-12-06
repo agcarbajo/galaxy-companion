@@ -149,7 +149,7 @@ class TranslationTests(unittest.TestCase):
                 if not isinstance(node, ast.Call):
                     continue
                 fn = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
-                args = node.args[:1] if fn in ("_", "N_") else node.args[:2] if fn == "_hero" else []
+                args = node.args[:1] if fn in ("_", "N_") else node.args[:2] if fn in ("_hero", "hero") else []
                 for arg in args:
                     for value in strings(arg):
                         self.assertIn(value, known, (name, value))

@@ -11,7 +11,7 @@ from galaxy_companion import keyboard_diagnostics as k
 from unittest.mock import patch
 import gi
 gi.require_version("Adw","1")
-from gi.repository import Adw, Gio, Gtk
+from gi.repository import Adw, Gio, GLib, Gtk
 import tempfile
 from galaxy_companion import keyboard_diagnostics_ui as ui
 Adw.init()
@@ -34,7 +34,7 @@ with patch.object(ui,"confirm") as confirm:
 a.close()
 assert k.safe_diagnostics("attached=1 last_key=0x8030 key_events=3")=="attached=1 last_key=[omitted] key_events=3"
 assert "0x8030" not in k.filtered_log({"output":"pogo: invalid key event 0x8030\npogo: event read failed: -5"})["output"]
-with tempfile.TemporaryDirectory() as tmp, patch.object(ui.GLib,"get_user_special_dir",return_value=tmp), patch.object(ui,"message"):
+with tempfile.TemporaryDirectory() as tmp, patch.object(GLib,"get_user_special_dir",return_value=tmp), patch.object(ui,"message"):
  ui.save(a,'{"test":"UTF-8: ñ é ü"}\n')
  paths=list(Path(tmp).rglob("*.json"))
  assert len(paths)==1
@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as tmp, patch.object(ui.GLib,"get_user_specia
  assert paths[0].stat().st_mode & 0o077 == 0
  # A missing/unwritable Documents destination must not discard the report.
  blocked=Path(tmp)/"not-a-directory";blocked.write_text("occupied")
- with patch.object(ui.GLib,"get_user_special_dir",return_value=str(blocked)), patch.object(ui.Path,"home",return_value=Path(tmp)):
+ with patch.object(GLib,"get_user_special_dir",return_value=str(blocked)), patch.object(Path,"home",return_value=Path(tmp)):
   fallback=ui.save_report("{}")
   assert ".local/state/galaxy-companion/diagnostics" in str(fallback)
 print("PASS Troubleshooting action, private UTF-8 save, invalid-folder fallback, historical key filtering")

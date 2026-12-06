@@ -123,3 +123,30 @@ def release(root=POWER_SUPPLY):
         attribute = Path(root) / settings.get("charger", "") / "charge_behaviour"
         if "[inhibit-charge]" in _read(attribute):
             _write(attribute, "auto")
+
+
+HELPER = "/usr/libexec/galaxy-companion-charge-limit"
+
+
+def request(enabled, limit, on_done):
+    """Ask the privileged helper (through polkit) to set the limit, from a
+    settings window; on_done(ok) comes back through the GLib main loop.  The
+    window then shows load() again, which is what is really in effect."""
+    from gi.repository import Gio, GLib  # only the windows need GLib here
+
+    try:
+        process = Gio.Subprocess.new(["pkexec", HELPER, "set", "on" if enabled else "off", str(limit)],
+                                     Gio.SubprocessFlags.STDERR_SILENCE)
+    except GLib.Error:
+        on_done(False)
+        return
+
+    def finished(process, result):
+        try:
+            process.wait_check_finish(result)
+        except GLib.Error:
+            on_done(False)
+            return
+        on_done(True)
+
+    process.wait_check_async(None, finished)

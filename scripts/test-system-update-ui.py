@@ -18,15 +18,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] /
 from galaxy_companion import update_page
 
 # Assertions must not depend on the desktop user's saved language preference.
-update_page._ = lambda text: text
+update_page._ = update_page.update_flow._ = lambda text: text
 
 Adw.init()
 with patch.object(update_page.Gio.Subprocess, "new"), patch.object(update_page.bundle, "current", return_value={}), patch.object(
-        update_page, "status", return_value={"state": "idle"}):
+        update_page.update_flow, "status", return_value={"state": "idle"}):
     window = Adw.Window(title="Galaxy Companion — update preview", default_width=760, default_height=740)
     page = update_page.UpdatePage(window)
     window.set_content(page)
-    with patch.object(update_page, "status", return_value={"state": "failed", "error": "APT stopped"}):
+    with patch.object(update_page.update_flow, "status", return_value={"state": "failed", "error": "APT stopped"}):
         page._restore_status()
         with patch.object(page, "_check") as check:
             page._mapped()
@@ -95,7 +95,7 @@ with patch.object(update_page.Gio.Subprocess, "new"), patch.object(update_page.b
     page._progress({"stage": "ready", "completed": 1, "total": 1})
     assert page.progress_bar.get_fraction() == 1
     assert page._pulse_id is None
-    with patch.object(update_page, "status", return_value={"state": "ready", "tag": "v9.9.9"}):
+    with patch.object(update_page.update_flow, "status", return_value={"state": "ready", "tag": "v9.9.9"}):
         page._refresh()
         page._restore_status()
         assert page.restart.get_visible() and not page.local.get_sensitive()

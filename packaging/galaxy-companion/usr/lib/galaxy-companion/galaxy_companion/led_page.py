@@ -1,15 +1,11 @@
 # SPDX-License-Identifier: MIT
 """The status LED page: rules for when it lights up, in which colour and how."""
-import json
 import math
 
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
+from gi.repository import Adw, Gdk, Gio, GObject, Gtk
 
 from . import led_rules
 from .i18n import _
-
-BUS_NAME = "io.github.agcarbajo.GalaxyCompanion.Hardware"
-OBJECT_PATH = "/io/github/agcarbajo/GalaxyCompanion/Hardware"
 
 _css_loaded = False
 
@@ -52,15 +48,6 @@ def color_dot(color, size=20):
     return area
 
 
-def installed_apps():
-    """(desktop id without .desktop, name) for every app shown in the menus."""
-    apps = {}
-    for info in Gio.AppInfo.get_all():
-        if info.should_show() and info.get_id():
-            apps[info.get_id().removesuffix(".desktop")] = info.get_display_name()
-    return sorted(apps.items(), key=lambda item: item[1].casefold())
-
-
 class RuleDialog(Adw.Dialog):
     def __init__(self, page, rule, new=False):
         super().__init__(title=_("New rule") if new else _("Rule"), content_width=440, content_height=640)
@@ -77,11 +64,9 @@ class RuleDialog(Adw.Dialog):
         when = Adw.PreferencesGroup(title=_("When"))
         # Custom conditions only with the advanced switch on, or when this
         # rule already uses one (so editing it never silently changes it).
-        advanced = page.settings.get_boolean("led-advanced") or rule["condition"] in led_rules.ADVANCED
-        self.conditions = [(key, label) for key, label in led_rules.CONDITIONS
-                           if advanced or key not in led_rules.ADVANCED]
+        self.conditions = page.list.conditions(rule)
         self.condition = Adw.ComboRow(title=_("Situation"), model=Gtk.StringList.new(
-            [_(label) for _key, label in self.conditions]))
+            [label for _key, label in self.conditions]))
         self.condition.set_selected([key for key, _label in self.conditions].index(rule["condition"]))
         self.condition.connect("notify::selected", self._condition_changed)
         when.add(self.condition)
@@ -99,9 +84,7 @@ class RuleDialog(Adw.Dialog):
         self.interval.connect("notify::value", self._interval_changed)
         when.add(self.interval)
 
-        self.apps = [("", _("Any app"))] + installed_apps()
-        if rule["app"] and rule["app"] not in dict(self.apps):
-            self.apps.append((rule["app"], rule["app_name"] or rule["app"]))
+        self.apps = led_rules.notification_apps(rule)
         self.app = Adw.ComboRow(title=_("App"), model=Gtk.StringList.new([name for _id, name in self.apps]),
                                 enable_search=True)
         self.app.set_selected(next(i for i, (app_id, _name) in enumerate(self.apps) if app_id == rule["app"]))
@@ -211,12 +194,12 @@ class RuleDialog(Adw.Dialog):
             self._syncing = True
             self.custom.set_rgba(rgba)
             self._syncing = False
-        index = self.page.index_of(self.rule)
+        index = self.page.list.index_of(self.rule)
         self.up.set_sensitive(index > 0)
         self.down.set_sensitive(0 <= index < len(self.page.rules) - 1)
 
     def _changed(self):
-        self.page.rule_changed(self.rule)
+        self.page.list.changed(self.rule)
         self._sync()
 
     def _condition_changed(self, row, _pspec):
@@ -246,12 +229,12 @@ class RuleDialog(Adw.Dialog):
         self._changed()
 
     def _battery_changed(self, row, _pspec):
-        low, high = int(self.battery_min.get_value()), int(self.battery_max.get_value())
+        low, high = led_rules.battery_range(self.rule, self.battery_min.get_value(), self.battery_max.get_value(),
+                                            "min" if row is self.battery_min else "max")
         # The other end follows, so the range never turns inside out.
-        if low > high:
+        if (low, high) != (int(self.battery_min.get_value()), int(self.battery_max.get_value())):
             (self.battery_max if row is self.battery_min else self.battery_min).set_value(row.get_value())
             return
-        self.rule["battery_min"], self.rule["battery_max"] = low, high
         self._changed()
 
     def _power_changed(self, row, _pspec):
@@ -273,11 +256,11 @@ class RuleDialog(Adw.Dialog):
         self._changed()
 
     def _move(self, step):
-        self.page.move(self.rule, step)
+        self.page.list.move(self.rule, step)
         self._sync()
 
     def _delete(self, _button):
-        self.page.delete(self.rule)
+        self.page.list.delete(self.rule)
         self.close()
 
 
@@ -286,6 +269,7 @@ class LedPage(Adw.PreferencesPage):
         super().__init__()
         self.window = window
         self.settings = window.settings
+        self.list = led_rules.RuleList(self.settings)
         self.set_margin_top(18)
         self.set_margin_bottom(18)
 
@@ -319,7 +303,7 @@ class LedPage(Adw.PreferencesPage):
         for key, title in (("led-quiet-start", _("From")), ("led-quiet-end", _("Until"))):
             row = Adw.SpinRow(title=title, adjustment=Gtk.Adjustment(lower=0, upper=23, step_increment=1))
             row.set_value(self.settings.get_int(key))
-            row.connect("output", self._hour_output)
+            row.connect("output", lambda r: (r.set_text(led_rules.hour(r.get_value())), True)[1])
             row.connect("notify::value", lambda r, _p, k=key: (self.settings.set_int(k, int(r.get_value())),
                                                               self._quiet_subtitle()))
             self.quiet.add_row(row)
@@ -373,23 +357,25 @@ class LedPage(Adw.PreferencesPage):
 
     # -- rules ----------------------------------------------------------------
 
+    @property
+    def rules(self):
+        return self.list.rules
+
     def _reload(self):
-        self.rules = led_rules.load(self.settings.get_string("led-rules"))
+        self.list.reload()
         for row in self.rule_rows:
             self.rules_group.remove(row)
         self.rule_rows = []
         for rule in self.rules:
-            subtitle = led_rules.subtitle(rule)
-            if rule["condition"] in led_rules.ADVANCED and not self.settings.get_boolean("led-advanced"):
-                subtitle = _("Ignored: custom conditions are off")
-            row = Adw.ActionRow(title=led_rules.title(rule), subtitle=subtitle, activatable=True)
+            title, subtitle = self.list.row(rule)
+            row = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
             row.add_prefix(color_dot(rule["color"]))
             # Prefixes stack towards the edge: added last, the handle sits leftmost.
             row.add_prefix(Gtk.Image(icon_name="list-drag-handle-symbolic", css_classes=["dim-label"],
                                      tooltip_text=_("Drag to change the priority")))
             self._make_draggable(row, rule)
             switch = Gtk.Switch(active=rule["enabled"], valign=Gtk.Align.CENTER)
-            switch.connect("notify::active", lambda s, _p, r=rule: self._toggle(r, s.get_active()))
+            switch.connect("notify::active", lambda s, _p, r=rule: self.list.toggle(r, s.get_active()))
             row.add_suffix(switch)
             row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
             row.connect("activated", lambda _row, r=rule: self._edit(r))
@@ -407,44 +393,11 @@ class LedPage(Adw.PreferencesPage):
         source.connect("drag-begin", lambda src, _drag: src.set_icon(Gtk.WidgetPaintable(widget=row), 24, 24))
         row.add_controller(source)
         target = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
-        target.connect("drop", lambda _t, value, _x, _y: self.move_to(value, self.index_of(rule)))
+        target.connect("drop", lambda _t, value, _x, _y: self.move_to(value, self.list.index_of(rule)))
         row.add_controller(target)
 
     def move_to(self, rule_id, index):
-        current = self.index_of({"id": rule_id})
-        if current < 0 or index < 0 or current == index:
-            return False
-        self.rules.insert(index, self.rules.pop(current))
-        self._save()
-        return True
-
-    def _save(self):
-        self.settings.set_string("led-rules", led_rules.dump(self.rules))
-
-    def index_of(self, rule):
-        return next((i for i, item in enumerate(self.rules) if item["id"] == rule["id"]), -1)
-
-    def rule_changed(self, rule):
-        index = self.index_of(rule)
-        if index >= 0:
-            self.rules[index] = dict(rule)
-            self._save()
-
-    def _toggle(self, rule, active):
-        if rule["enabled"] != active:
-            rule["enabled"] = active
-            self.rule_changed(rule)
-
-    def move(self, rule, step):
-        index = self.index_of(rule)
-        target = index + step
-        if index >= 0 and 0 <= target < len(self.rules):
-            self.rules[index], self.rules[target] = self.rules[target], self.rules[index]
-            self._save()
-
-    def delete(self, rule):
-        self.rules = [item for item in self.rules if item["id"] != rule["id"]]
-        self._save()
+        return self.list.move_to(rule_id, index)
 
     def _edit(self, rule, new=False):
         dialog = RuleDialog(self, dict(rule), new=new)
@@ -452,32 +405,14 @@ class LedPage(Adw.PreferencesPage):
         return dialog
 
     def _add(self, _button):
-        rule = led_rules.new_rule("notification", color="#9141ac", effect="breathe")
-        self.rules.insert(0, rule)
-        self._save()
-        self._edit(rule, new=True)
+        self._edit(self.list.add(), new=True)
 
     def _reset(self, _row):
-        self.settings.reset("led-rules")
+        self.list.reset()
 
     def preview(self, rule):
         """Shows `rule` on the LED for a few seconds; None ends a try."""
-        try:
-            Gio.bus_get_sync(Gio.BusType.SESSION, None).call(
-                BUS_NAME, OBJECT_PATH, BUS_NAME, "PreviewLed",
-                GLib.Variant("(s)", (json.dumps(rule) if rule is not None else "",)),
-                None, Gio.DBusCallFlags.NONE, 5000, None, None)
-        except GLib.Error:
-            pass
-
-    # -- quiet hours ----------------------------------------------------------
-
-    @staticmethod
-    def _hour_output(row):
-        row.set_text(f"{int(row.get_value()):02d}:00")
-        return True
+        led_rules.preview(rule)
 
     def _quiet_subtitle(self):
-        self.quiet.set_subtitle(_("From {start} to {end}").format(
-            start=f"{self.settings.get_int('led-quiet-start'):02d}:00",
-            end=f"{self.settings.get_int('led-quiet-end'):02d}:00"))
+        self.quiet.set_subtitle(led_rules.quiet_hours(self.settings))

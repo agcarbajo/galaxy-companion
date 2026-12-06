@@ -4,41 +4,9 @@
 from gi.repository import Adw, Gdk, Gtk
 
 from .i18n import _
+from .keys import KEY_NAMES, KEY_ROWS, MODIFIERS, chord_label, evdev_code, join_chord, parse_chord, split_chord  # noqa: F401  (re-exported)
 
 
-MODIFIERS = {
-    29: "Ctrl",
-    42: "Shift",
-    56: "Alt",
-    100: "AltGr",
-    125: "Super",
-}
-
-KEY_ROWS = (
-    (("Esc", 1), ("F1", 59), ("F2", 60), ("F3", 61), ("F4", 62),
-     ("F5", 63), ("F6", 64), ("F7", 65), ("F8", 66), ("F9", 67),
-     ("F10", 68), ("F11", 87), ("F12", 88)),
-    (("`", 41), ("1", 2), ("2", 3), ("3", 4), ("4", 5), ("5", 6),
-     ("6", 7), ("7", 8), ("8", 9), ("9", 10), ("0", 11), ("-", 12),
-     ("=", 13), ("⌫", 14)),
-    (("Tab", 15), ("Q", 16), ("W", 17), ("E", 18), ("R", 19),
-     ("T", 20), ("Y", 21), ("U", 22), ("I", 23), ("O", 24),
-     ("P", 25), ("[", 26), ("]", 27), ("\\", 43)),
-    (("Caps Lock", 58), ("A", 30), ("S", 31), ("D", 32), ("F", 33),
-     ("G", 34), ("H", 35), ("J", 36), ("K", 37), ("L", 38),
-     (";", 39), ("'", 40), ("Enter", 28)),
-    (("Shift", 42), ("Z", 44), ("X", 45), ("C", 46), ("V", 47),
-     ("B", 48), ("N", 49), ("M", 50), (",", 51), (".", 52),
-     ("/", 53), ("↑", 103)),
-    (("Ctrl", 29), ("Super", 125), ("Alt", 56), ("Space", 57),
-     ("AltGr", 100), ("←", 105), ("↓", 108), ("→", 106)),
-    (("Insert", 110), ("Home", 102), ("Page Up", 104), ("Delete", 111),
-     ("End", 107), ("Page Down", 109), ("Print", 99), ("Menu", 127),
-     ("Pause", 119)),
-)
-
-KEY_NAMES = {code: label for row in KEY_ROWS for label, code in row}
-KEY_NAMES.update(MODIFIERS)
 MODIFIER_KEYVALS = {
     Gdk.KEY_Control_L: 29,
     Gdk.KEY_Control_R: 29,
@@ -53,23 +21,6 @@ MODIFIER_KEYVALS = {
 }
 
 
-def parse_chord(value):
-    try:
-        codes = tuple(int(part) for part in value.split("+") if part)
-    except ValueError:
-        return ()
-    if not codes or len(codes) > 8 or any(code < 1 or code > 767 for code in codes):
-        return ()
-    return codes
-
-
-def chord_label(value):
-    codes = parse_chord(value)
-    if not codes:
-        return _("No key selected")
-    return " + ".join(_(KEY_NAMES.get(code, _("Key {code}").format(code=code))) for code in codes)
-
-
 class KeyChooser(Adw.Window):
     """Pick one key or shortcut graphically, or capture a physical key press."""
 
@@ -77,9 +28,7 @@ class KeyChooser(Adw.Window):
         super().__init__(transient_for=parent, modal=True, title=_("Simulate a key"))
         self.set_default_size(900, 610)
         self._selected = selected
-        codes = parse_chord(current)
-        self._modifiers = set(codes) & MODIFIERS.keys()
-        self._key = next((code for code in reversed(codes) if code not in MODIFIERS), None)
+        self._modifiers, self._key = split_chord(current)
         self._modifier_buttons = {}
         self._key_buttons = {}
 
@@ -163,11 +112,7 @@ class KeyChooser(Adw.Window):
         self._show_pending()
 
     def _show_pending(self):
-        codes = self._ordered_modifiers() + ((self._key,) if self._key is not None else ())
-        self.current_label.set_label(chord_label("+".join(map(str, codes))))
-
-    def _ordered_modifiers(self):
-        return tuple(code for code in MODIFIERS if code in self._modifiers)
+        self.current_label.set_label(chord_label(join_chord(self._modifiers, self._key)))
 
     def _set_key(self, code):
         previous = self._key_buttons.get(self._key)
@@ -190,15 +135,14 @@ class KeyChooser(Adw.Window):
                 button.set_active(not button.get_active())
             return True
 
-        # GTK/XKB hardware keycodes are the Linux evdev code plus eight.
-        code = int(keycode) - 8
-        if code < 1 or code > 767:
+        code = evdev_code(keycode)
+        if code is None:
             return False
         self._set_key(code)
         return True
 
     def _save(self, _button):
-        codes = self._ordered_modifiers() + ((self._key,) if self._key is not None else ())
-        if codes:
-            self._selected("+".join(map(str, codes)))
+        chord = join_chord(self._modifiers, self._key)
+        if chord:
+            self._selected(chord)
             self.close()

@@ -9,68 +9,37 @@ from . import VERSION
 from . import boot_sets
 from . import device
 from . import update_bundle
-from .actions import action_for, action_label, actions_for
+from .actions import actions_for
 from .fingerprint_page import FingerprintPage
 from .home_page import HomePage
 from .led_page import LedPage
 from . import other_page
+from . import page_models
+from .page_models import GESTURES, KEYS, compatible_keyboards  # noqa: F401  (still importable from here)
 from .update_page import UpdatePage
 from . import update_monitor
 from . import system_summary
 from .hardware import HardwareClient
-from .i18n import _, N_
-from .key_selector import KeyChooser, chord_label
+from .i18n import _
+from .key_selector import KeyChooser
 from .keyboard_diagnostics_ui import add_to_about as add_keyboard_diagnostics
 from .shell_extensions_ui import add_to_about as add_extension_restart
-from .spen_status import remote_status_phase
 
 
-GESTURES = (
-    ("single-press", N_("Single press"), N_("Press and release the S Pen button")),
-    ("double-press", N_("Double press"), N_("Press the button twice")),
-    ("long-press", N_("Press and hold"), N_("Keep the button pressed")),
-    ("swipe-up", N_("Swipe up"), N_("Hold the button and move up")),
-    ("swipe-down", N_("Swipe down"), N_("Hold the button and move down")),
-    ("swipe-left", N_("Swipe left"), N_("Hold the button and move left")),
-    ("swipe-right", N_("Swipe right"), N_("Hold the button and move right")),
-    ("circle-clockwise", N_("Clockwise circle"), N_("Draw a clockwise circle in the air")),
-    ("circle-counterclockwise", N_("Counter-clockwise circle"), N_("Draw a counter-clockwise circle")),
-)
-KEYBOARD_HAPTIC_DURATIONS_MS = (24, 42, 66)
-
-KEYS = (
-    ("galaxy-ai", "Galaxy AI", N_("Galaxy Companion by default")),
-    ("dex", "DeX", N_("Maximize or restore the current window by default")),
-    ("finder", "Finder", N_("System search by default")),
-    ("settings", N_("Settings"), N_("System Settings by default")),
-    ("fn-f1", "Fn + F1", N_("Files by default")),
-    ("fn-f2", "Fn + F2", N_("Web browser by default")),
-    ("fn-f3", "Fn + F3", N_("Terminal by default")),
-    ("fn-f4", "Fn + F4", N_("Applications by default")),
-    ("fn-f5", "Fn + F5", N_("Overview by default")),
-    ("fn-f6", "Fn + F6", N_("Home by default")),
-    ("fn-f7", "Fn + F7", N_("Brightness down by default")),
-    ("fn-f8", "Fn + F8", N_("Brightness up by default")),
-    ("fn-f9", "Fn + F9", N_("Mute by default")),
-    ("fn-f10", "Fn + F10", N_("Volume down by default")),
-    ("fn-f11", "Fn + F11", N_("Volume up by default")),
-)
-
-PROJECT_URL = "https://github.com/agcarbajo/galaxy-companion"
+PROJECT_URL = page_models.PROJECT_URL
 # The device icons ship in the package's icon directory, which is the system
 # one once installed and needs adding when running from a checkout.
 ICONS = Path(__file__).resolve().parents[3] / "share" / "icons"
 # Room each bottom bar entry needs before its label stops fitting; below that
 # the pages move to a menu.
 SWITCHER_ENTRY_WIDTH = 104
-
-
-def compatible_keyboards(profile):
-    """(model, name, AI key, touchpad) for every cover this device accepts."""
-    return tuple(
-        (entry["model"], entry["name"], bool(entry.get("ai_key")), bool(entry.get("touchpad")))
-        for entry in profile.keyboard_cover.get("models", ())
-    )
+# The pages and their order come from page_models; the icons are Adwaita's.
+PAGE_ICONS = {
+    "home": "go-home-symbolic", "pen": "input-tablet-symbolic", "keyboard": "input-keyboard-symbolic",
+    "haptics": "phone-symbolic", "led": "galaxy-companion-led-symbolic", "dualboot": "drive-multidisk-symbolic",
+    "fingerprint": "auth-fingerprint-symbolic", "other": "view-more-symbolic",
+    "updates": "software-update-available-symbolic",
+}
 
 
 def icon_label(icon_name, label, spacing=7):
@@ -100,23 +69,18 @@ class AppChooser(Adw.Window):
         self.listbox.set_margin_bottom(12)
         self.listbox.set_margin_start(12)
         self.listbox.set_margin_end(12)
-        apps = sorted(
-            (app for app in Gio.AppInfo.get_all() if app.should_show() and app.get_id()),
-            key=lambda app: app.get_display_name().casefold(),
-        )
-        for app in apps:
-            row = Adw.ActionRow(title=app.get_display_name(), subtitle=app.get_id(), activatable=True)
-            icon = app.get_icon()
+        for app_id, name, icon in page_models.applications():
+            row = Adw.ActionRow(title=name, subtitle=app_id, activatable=True)
             row.add_prefix(
                 Gtk.Image.new_from_gicon(icon)
                 if icon is not None
                 else Gtk.Image(icon_name="application-x-executable-symbolic")
             )
             check = Gtk.Image(icon_name="object-select-symbolic")
-            check.set_visible(app.get_id() == current)
+            check.set_visible(app_id == current)
             row.add_suffix(check)
-            row._search_text = f"{app.get_display_name()} {app.get_id()}".casefold()
-            row.connect("activated", self._choose, app.get_id())
+            row._search_text = f"{name} {app_id}".casefold()
+            row.connect("activated", self._choose, app_id)
             self.listbox.append(row)
         search.connect("search-changed", self._search_changed)
 
@@ -217,48 +181,21 @@ class CompanionWindow(Adw.ApplicationWindow):
         # One page per piece of hardware this device actually has.  The
         # builders stay unconditional inside; what changes is whether they
         # run, so a page never exists half-wired to hardware that is absent.
-        has = self.device.has
         self.view_stack = Adw.ViewStack(vexpand=True)
         self.fingerprint_page = None
         self.update_page = None
         self.update_stack_page = None
-        self.home_page = HomePage(self)
-        self.view_stack.add_titled_with_icon(self.home_page, "home", _("Home"), "go-home-symbolic")
-        # A digitizer alone has nothing to configure: the options live on the
-        # silo's driver and the button actions arrive over Bluetooth.
-        if has("spen") and (has("spen-dock") or has("spen-remote")):
-            self.view_stack.add_titled_with_icon(self._pen_page(), "pen", "S Pen", "input-tablet-symbolic")
-        if has("keyboard-cover"):
-            self.view_stack.add_titled_with_icon(
-                self._keyboard_page(), "keyboard", _("Cover keyboard"), "input-keyboard-symbolic"
-            )
-        if has("haptics"):
-            self.view_stack.add_titled_with_icon(
-                self._haptics_page(), "haptics", _("Haptics"), "phone-symbolic"
-            )
-        if has("notification-led"):
-            self.view_stack.add_titled_with_icon(
-                LedPage(self), "led", "LED", "galaxy-companion-led-symbolic"
-            )
-        if boot_sets.available():
-            self.view_stack.add_titled_with_icon(
-                self._system_page(), "dualboot", _("Dualboot"), "drive-multidisk-symbolic"
-            )
-        if has("fingerprint"):
-            self.fingerprint_page = FingerprintPage(self)
-            self.view_stack.add_titled_with_icon(
-                self.fingerprint_page, "fingerprint", _("Fingerprint"), "auth-fingerprint-symbolic"
-            )
-        # Odds and ends; only when at least one of them applies here.
-        if other_page.has_options():
-            self.view_stack.add_titled_with_icon(
-                other_page.OtherPage(self), "other", _("Other"), "view-more-symbolic"
-            )
-        if update_bundle.supported():
-            self.update_page = UpdatePage(self)
-            self.update_stack_page = self.view_stack.add_titled_with_icon(
-                self.update_page, "updates", _("Updates"), "software-update-available-symbolic"
-            )
+        builders = {
+            "home": self._home_page, "pen": self._pen_page, "keyboard": self._keyboard_page,
+            "haptics": self._haptics_page, "led": lambda: LedPage(self), "dualboot": self._system_page,
+            "fingerprint": self._fingerprint_page, "other": lambda: other_page.OtherPage(self),
+            "updates": self._update_page,
+        }
+        for name in page_models.pages(self.device):
+            stack_page = self.view_stack.add_titled_with_icon(
+                builders[name](), name, page_models.page_title(name), PAGE_ICONS[name])
+            if name == "updates":
+                self.update_stack_page = stack_page
         self.refresh_update_badge()
         pages = self.view_stack.get_pages()
         if pages.get_n_items() == 1:
@@ -277,6 +214,18 @@ class CompanionWindow(Adw.ApplicationWindow):
         initial = os.environ.get("GALAXY_COMPANION_PAGE")
         if initial and self.view_stack.get_child_by_name(initial) is not None:
             self.view_stack.set_visible_child_name(initial)
+
+    def _home_page(self):
+        self.home_page = HomePage(self)
+        return self.home_page
+
+    def _fingerprint_page(self):
+        self.fingerprint_page = FingerprintPage(self)
+        return self.fingerprint_page
+
+    def _update_page(self):
+        self.update_page = UpdatePage(self)
+        return self.update_page
 
     def refresh_update_badge(self):
         if self.update_stack_page is not None:
@@ -373,14 +322,6 @@ class CompanionWindow(Adw.ApplicationWindow):
 
     # -- dual boot -----------------------------------------------------------
 
-    @staticmethod
-    def _format_size(value):
-        """Sizes people recognise: GB as the disk is sold, not GiB."""
-        gb = value / 1_000_000_000
-        if gb >= 100:
-            return f"{gb:.0f} GB"
-        return f"{gb:.1f} GB"
-
     def _system_page(self):
         """Which system boots next, how much room each has, and how to swap.
 
@@ -405,15 +346,8 @@ class CompanionWindow(Adw.ApplicationWindow):
 
         # One list, not two: which system is running and which one you can
         # switch to are the same question asked from either side.
-        parts = [name for name, _size, _fallback in device.current().boot_partitions]
         self.boot_systems = Adw.PreferencesGroup(
-            title=_("Systems"),
-            description=_(
-                "The systems take turns on the boot partitions ({partitions}). "
-                "The device restarts into the one you choose; your files stay "
-                "where they are."
-            ).format(partitions=", ".join(parts)),
-        )
+            title=_("Systems"), description=page_models.boot_partitions_note(device.current()))
         self.boot_loading_row = Adw.ActionRow(
             title=_("Reading…"),
             subtitle=_("Checking the boot partitions."),
@@ -480,41 +414,23 @@ class CompanionWindow(Adw.ApplicationWindow):
         self._boot_refresh()
         return self.boot_stack
 
-    def _storage_widget(self, store):
-        """One bar for the whole disk, split by system.
+    # Muted so the bar reads as one object, not two competing colours.
+    STORAGE_COLOURS = {"used": ("#3584e4", 1.0), "free": ("#3584e4", 0.28), "android": ("#26a269", 0.55)}
 
-        Adwaita has no storage widget, so this is drawn: a single rounded bar
-        whose width is the internal storage, divided in proportion to each
-        system's partition.  Linux shows what it uses inside its own share;
-        Android's share is drawn plain, because its usage genuinely cannot be
-        read from here — it encrypts its data — and a bar that guessed would be
-        worse than one that admits it.
+    def _storage_widget(self, storage):
+        """page_models.boot_storage drawn as one rounded bar and a legend.
+
+        Adwaita has no storage widget, so this is drawn with cairo.
         """
-        linux = store.get("linux")
-        android = store.get("android")
-        total = (linux["total"] if linux else 0) + (android["total"] if android else 0)
-        if not total:
+        if storage is None:
             return None
-
-        # Muted so the bar reads as one object, not two competing colours.
-        used_rgba = Gdk.RGBA()
-        used_rgba.parse("#3584e4")
-        free_rgba = Gdk.RGBA()
-        free_rgba.parse("#3584e4")
-        free_rgba.alpha = 0.28
-        android_rgba = Gdk.RGBA()
-        android_rgba.parse("#26a269")
-        android_rgba.alpha = 0.55
-
-        segments = []
-        if linux:
-            if linux["known"] and linux["used"]:
-                segments.append((linux["used"] / total, used_rgba))
-                segments.append(((linux["total"] - linux["used"]) / total, free_rgba))
-            else:
-                segments.append((linux["total"] / total, free_rgba))
-        if android:
-            segments.append((android["total"] / total, android_rgba))
+        colours = {}
+        for part, (colour, alpha) in self.STORAGE_COLOURS.items():
+            rgba = Gdk.RGBA()
+            rgba.parse(colour)
+            rgba.alpha = alpha
+            colours[part] = rgba
+        segments = [(fraction, colours[part]) for fraction, part in storage["segments"]]
 
         box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
@@ -532,25 +448,12 @@ class CompanionWindow(Adw.ApplicationWindow):
         box.append(area)
 
         legend = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
-        if linux:
-            legend.append(self._legend_item(
-                used_rgba,
-                "Linux",
-                _("{used} of {total} used").format(
-                    used=self._format_size(linux["used"]),
-                    total=self._format_size(linux["total"]),
-                ),
-            ))
-        if android:
-            legend.append(self._legend_item(
-                android_rgba,
-                "Android",
-                self._format_size(android["total"]),
-            ))
+        for part, title, detail in storage["legend"]:
+            legend.append(self._legend_item(colours[part], title, detail))
         box.append(legend)
 
         box.append(Gtk.Label(
-            label=_("Android's usage cannot be read from Linux: it encrypts its data."),
+            label=storage["note"],
             css_classes=["dim-label", "caption"],
             xalign=0,
             wrap=True,
@@ -654,27 +557,25 @@ class CompanionWindow(Adw.ApplicationWindow):
         if "noask" in status:
             self._boot_noask_settled(bool(status["noask"]))
 
-        if status.get("error"):
+        view = page_models.boot_view(status)
+        if view["face"] == "error":
             self.boot_stack.set_visible_child_name("content")
             row = Adw.ActionRow(
                 title=_("Could not read the system"),
-                subtitle=status["error"],
+                subtitle=view["error"],
             )
             self.boot_systems.add(row)
             self._boot_rows.append(row)
             return False
 
-        sets = status.get("sets", [])
-        current = status.get("current")
-
         # One system is not a dual boot, so say that instead of showing an
         # empty switcher the owner cannot act on.
-        if len(sets) < 2:
+        if view["face"] == "empty":
             self.boot_stack.set_visible_child_name("empty")
             return False
         self.boot_stack.set_visible_child_name("content")
 
-        if current is None:
+        if view["unknown"]:
             row = Adw.ActionRow(
                 title=_("Unknown system"),
                 subtitle=_("The boot partitions hold images that are not saved, such as a new kernel. "
@@ -684,19 +585,15 @@ class CompanionWindow(Adw.ApplicationWindow):
             self.boot_systems.add(row)
             self._boot_rows.append(row)
 
-        # The running system first: it is the answer to "where am I", and the
-        # rest of the list is then plainly "where else can I go".
-        for entry in sorted(sets, key=lambda e: e["id"] != current):
-            row = Adw.ActionRow(title=entry["label"])
-            row.add_prefix(Gtk.Image(icon_name=self._icon_for(entry)))
-
-            if entry["id"] == current:
-                row.set_subtitle(_("In use now"))
+        for entry in view["rows"]:
+            row = Adw.ActionRow(title=entry["label"], subtitle=entry["subtitle"])
+            row.add_prefix(Gtk.Image(
+                icon_name="computer-symbolic" if entry["kind"] == "linux" else "phone-symbolic"))
+            if entry["state"] == "current":
                 badge = Gtk.Image(icon_name="object-select-symbolic", valign=Gtk.Align.CENTER)
                 badge.add_css_class("accent")
                 row.add_suffix(badge)
-            elif entry["complete"]:
-                row.set_subtitle(_("Ready to boot."))
+            elif entry["state"] == "ready":
                 button = Gtk.Button(
                     label=_("Restart into this system"),
                     valign=Gtk.Align.CENTER,
@@ -704,23 +601,14 @@ class CompanionWindow(Adw.ApplicationWindow):
                 )
                 button.connect("clicked", self._boot_switch_clicked, entry["id"])
                 row.add_suffix(button)
-            else:
-                row.set_subtitle(_("Its images are missing or the wrong size."))
-
             self.boot_systems.add(row)
             self._boot_rows.append(row)
 
-        widget = self._storage_widget(status.get("storage", {}))
+        widget = self._storage_widget(view["storage"])
         if widget is not None:
             self.boot_storage.add(widget)
             self._boot_storage_rows.append(widget)
         return False
-
-    @staticmethod
-    def _icon_for(entry):
-        # Older helpers report no kind; their Linux set was always "ubuntu".
-        kind = entry.get("kind") or ("linux" if "ubuntu" in entry["id"].lower() else "android")
-        return "computer-symbolic" if kind == "linux" else "phone-symbolic"
 
     def _boot_switch_clicked(self, button, set_id):
         button.set_sensitive(False)
@@ -867,8 +755,8 @@ class CompanionWindow(Adw.ApplicationWindow):
             description=_("Choose what the S Pen button and each air gesture should do."),
         )
         self.gesture_group = gestures
-        for key, title, subtitle in GESTURES:
-            gestures.add(self._action_row("gesture-" + key, _(title), _(subtitle)))
+        for setting, title, subtitle in page_models.action_rows("gesture-", GESTURES):
+            gestures.add(self._action_row(setting, title, subtitle))
         page.add(gestures)
 
         pointer = Adw.PreferencesGroup(
@@ -942,29 +830,22 @@ class CompanionWindow(Adw.ApplicationWindow):
     def _update_remote_sections(self):
         if not hasattr(self, "remote_switch"):
             return
-        bluetooth = self.hardware.state.bluetooth_available
-        requested = self.settings.get_boolean("spen-remote-enabled")
-        enabled = bluetooth and requested and self.device.has("spen-remote")
-        pointer = self.settings.get_string("spen-remote-mode") == "pointer"
+        view = page_models.remote_view(self.hardware.state, self.settings, self.device)
         self._updating_remote_switch = True
-        self.remote_switch.set_active(enabled)
+        self.remote_switch.set_active(view["enabled"])
         self._updating_remote_switch = False
-        self.remote_switch.set_sensitive(bluetooth)
-        self.bluetooth_warning.set_visible(not bluetooth)
-        self.remote_mode_row.set_sensitive(enabled)
-        self.battery_group.set_visible(enabled)
-        self.gesture_group.set_visible(enabled and not pointer)
-        self.pointer_group.set_visible(enabled and pointer)
+        self.remote_switch.set_sensitive(view["bluetooth"])
+        self.bluetooth_warning.set_visible(not view["bluetooth"])
+        self.remote_mode_row.set_sensitive(view["enabled"])
+        self.battery_group.set_visible(view["show_battery"])
+        self.gesture_group.set_visible(view["show_gestures"])
+        self.pointer_group.set_visible(view["show_pointer"])
 
     def _haptics_page(self):
         page = self._page()
         group = Adw.PreferencesGroup(
             title=_("On-screen keyboard"),
-            description=(
-                _("The vibration motor has a fixed intensity; strength changes the pulse duration.")
-                if self.device.haptics.get("fixed_intensity", True)
-                else _("Strength changes how long each pulse lasts.")
-            ),
+            description=page_models.haptics_description(self.device),
         )
         enabled = Adw.SwitchRow(
             title=_("Vibrate on key press"),
@@ -981,8 +862,7 @@ class CompanionWindow(Adw.ApplicationWindow):
             subtitle=_("Used by the on-screen keyboard and the test button."),
             model=Gtk.StringList.new([_("Light"), _("Medium"), _("Strong")]),
         )
-        strength = min(3, max(1, self.settings.get_int("keyboard-haptics-strength")))
-        self.haptics_strength.set_selected(strength - 1)
+        self.haptics_strength.set_selected(page_models.haptics_strength(self.settings) - 1)
         self.haptics_strength.connect("notify::selected", self._haptics_strength_selected)
         group.add(self.haptics_strength)
         self.haptics_test = Adw.ActionRow(
@@ -1016,10 +896,7 @@ class CompanionWindow(Adw.ApplicationWindow):
         self.settings.set_int("keyboard-haptics-strength", row.get_selected() + 1)
 
     def _test_haptics(self, _button):
-        strength = min(3, max(
-            1, self.settings.get_int("keyboard-haptics-strength")
-        ))
-        self.hardware.vibrate(KEYBOARD_HAPTIC_DURATIONS_MS[strength - 1], 65535)
+        self.hardware.vibrate(page_models.haptics_test_duration(self.settings), 65535)
 
     def _keyboard_page(self):
         page = self._page()
@@ -1063,9 +940,9 @@ class CompanionWindow(Adw.ApplicationWindow):
         reset.set_child(icon_label("edit-undo-symbolic", _("Restore defaults")))
         reset.connect("clicked", self._confirm_reset_keyboard)
         self.keyboard_mappings.set_header_suffix(reset)
-        for key, title, subtitle in KEYS:
-            row = self._action_row("key-" + key, _(title), _(subtitle))
-            self.key_rows[key] = row
+        for setting, title, subtitle in page_models.action_rows("key-", KEYS):
+            row = self._action_row(setting, title, subtitle)
+            self.key_rows[setting.removeprefix("key-")] = row
             self.keyboard_mappings.add(row)
         page.add(self.keyboard_mappings)
         return page
@@ -1082,24 +959,13 @@ class CompanionWindow(Adw.ApplicationWindow):
         return row
 
     def _action_button_content(self, setting):
-        action_id = self.settings.get_string(setting)
-        action = action_for(setting, action_id)
-        label = action_label(setting, action_id)
-        targets = self.settings.get_value("action-targets").unpack()
-        target = targets.get(setting, "")
-        icon = action.icon_name
-        if action_id == "app" and target:
-            app = Gio.DesktopAppInfo.new(target)
-            if app is not None:
-                label = app.get_display_name()
-                if app.get_icon() is not None:
-                    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-                    box.append(Gtk.Image.new_from_gicon(app.get_icon()))
-                    box.append(Gtk.Label(label=label, ellipsize=3, max_width_chars=24))
-                    return box
-        if action_id == "key" and target:
-            return icon_label(icon, chord_label(target))
-        return icon_label(icon, label)
+        shown = page_models.action_display(self.settings, setting)
+        if shown["gicon"] is not None:
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
+            box.append(Gtk.Image.new_from_gicon(shown["gicon"]))
+            box.append(Gtk.Label(label=shown["label"], ellipsize=3, max_width_chars=24))
+            return box
+        return icon_label(shown["icon"], shown["label"])
 
     def _refresh_action_button(self, setting):
         button = self.action_buttons.get(setting)
@@ -1116,12 +982,12 @@ class CompanionWindow(Adw.ApplicationWindow):
         self._refresh_action_button(setting)
 
     def _choose_application(self, setting):
-        current = self.settings.get_value("action-targets").unpack().get(setting, "")
+        current = page_models.target(self.settings, setting)
         AppChooser(self, current, lambda app_id: self._save_target(setting, "app", app_id)).present()
         return GLib.SOURCE_REMOVE
 
     def _edit_command(self, setting):
-        current = self.settings.get_value("action-targets").unpack().get(setting, "")
+        current = page_models.target(self.settings, setting)
         entry = Gtk.Entry(text=current, placeholder_text=_("Command to execute"), hexpand=True)
         dialog = Adw.MessageDialog(
             transient_for=self,
@@ -1138,7 +1004,7 @@ class CompanionWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _choose_key(self, setting):
-        current = self.settings.get_value("action-targets").unpack().get(setting, "")
+        current = page_models.target(self.settings, setting)
         KeyChooser(
             self, current,
             lambda value: self._save_target(setting, "key", value),
@@ -1150,10 +1016,7 @@ class CompanionWindow(Adw.ApplicationWindow):
             self._save_target(setting, "command", entry.get_text().strip())
 
     def _save_target(self, setting, action, target):
-        targets = self.settings.get_value("action-targets").unpack()
-        targets[setting] = target
-        self.settings.set_value("action-targets", GLib.Variant("a{ss}", targets))
-        self.settings.set_string(setting, action)
+        page_models.save_target(self.settings, setting, action, target)
 
     def _show_compatible_keyboards(self, _button):
         window = Adw.Window(transient_for=self, modal=True, title=_("Compatible keyboards"))
@@ -1172,15 +1035,7 @@ class CompanionWindow(Adw.ApplicationWindow):
         group.set_margin_bottom(18)
         group.set_margin_start(18)
         group.set_margin_end(18)
-        for model, name, has_ai, has_touchpad in compatible_keyboards(self.device):
-            details = []
-            if has_ai:
-                details.append(_("AI key"))
-            if has_touchpad:
-                details.append(_("touchpad"))
-            subtitle = model
-            if details:
-                subtitle += " · " + ", ".join(details)
+        for name, subtitle in page_models.compatible_keyboard_rows(self.device):
             row = Adw.ActionRow(title=name, subtitle=subtitle)
             row.add_prefix(Gtk.Image(icon_name="input-keyboard-symbolic"))
             group.add(row)
@@ -1203,14 +1058,8 @@ class CompanionWindow(Adw.ApplicationWindow):
         dialog.present()
 
     def _reset_keyboard_response(self, _dialog, response):
-        if response != "reset":
-            return
-        for key, _title, _subtitle in KEYS:
-            self.settings.reset("key-" + key)
-        self.settings.reset("keyboard-source-codes")
-        targets = self.settings.get_value("action-targets").unpack()
-        targets = {key: value for key, value in targets.items() if not key.startswith("key-")}
-        self.settings.set_value("action-targets", GLib.Variant("a{ss}", targets))
+        if response == "reset":
+            page_models.reset_key_mappings(self.settings)
 
     def _forget_keyboard(self, _button):
         dialog = Adw.MessageDialog(
@@ -1226,8 +1075,7 @@ class CompanionWindow(Adw.ApplicationWindow):
 
     def _forget_keyboard_response(self, _dialog, response):
         if response == "forget":
-            self.settings.reset("known-keyboard-model")
-            self.settings.reset("known-keyboard-name")
+            page_models.forget_cover(self.settings)
 
     def _known_keyboard_changed(self, *_args):
         self._update_keyboard()
@@ -1235,121 +1083,46 @@ class CompanionWindow(Adw.ApplicationWindow):
     def _update_keyboard(self):
         if not hasattr(self, "keyboard_empty"):
             return
-        state = self.hardware.state
-        connected = state.keyboard_present and bool(state.keyboard_model)
-        model = state.keyboard_model if connected else self.settings.get_string("known-keyboard-model")
-        name = state.keyboard_name if connected else self.settings.get_string("known-keyboard-name")
-        known = bool(model)
-        self.keyboard_empty.set_visible(not known)
-        self.keyboard_status_group.set_visible(known)
-        self.keyboard_mappings.set_visible(known)
-        if not known:
+        cover = page_models.cover(self.hardware.state, self.settings, self.device)
+        self.keyboard_empty.set_visible(not cover["known"])
+        self.keyboard_status_group.set_visible(cover["known"])
+        self.keyboard_mappings.set_visible(cover["known"])
+        if not cover["known"]:
             return
-        self.keyboard_row.set_title(name or _("Samsung Book Cover Keyboard"))
-        connection = _("Connected") if connected else _("Disconnected")
-        self.keyboard_row.set_subtitle(f"{model} · {connection}")
-        self.forget_keyboard_button.set_visible(not connected)
-        self.key_rows["galaxy-ai"].set_visible(any(
-            entry[0] == model and entry[2] for entry in compatible_keyboards(self.device)
-        ))
+        self.keyboard_row.set_title(cover["name"])
+        self.keyboard_row.set_subtitle(cover["subtitle"])
+        self.forget_keyboard_button.set_visible(cover["can_forget"])
+        self.key_rows["galaxy-ai"].set_visible(cover["ai_key"])
 
     def _update_hardware(self, *_args):
         self._update_remote_sections()
         self._update_pen()
         if hasattr(self, "haptics_test"):
             state = self.hardware.state
-            self.haptics_test.set_subtitle(
-                _("Reproduces exactly one on-screen keyboard key press.")
-                if state.haptics_available
-                else _("No vibration motor is available right now")
-            )
+            self.haptics_test.set_subtitle(page_models.haptics_test_subtitle(state))
             self.haptics_test.set_sensitive(state.haptics_available)
         self._update_keyboard()
 
     def _update_pen(self):
         if not hasattr(self, "pen_status"):
             return
-        state = self.hardware.state
-        remote_enabled = (
-            state.bluetooth_available
-            and self.settings.get_boolean("spen-remote-enabled")
-        )
-        pointer = self.settings.get_string("spen-remote-mode") == "pointer"
-        phase = remote_status_phase(
-            bluetooth=state.bluetooth_available,
-            enabled=self.settings.get_boolean("spen-remote-enabled"),
-            docked=state.pen_state == "docked",
-            paired=state.pen_bluetooth_paired,
-            connected=state.pen_bluetooth_connected,
-            ready=state.gesture_available,
-            pairing_active=state.pen_pairing_active,
-        )
-        remote_status = {
-            "bluetooth-off": _("Bluetooth is off; remote gestures are unavailable"),
-            "remote-off": _("Bluetooth remote features are off"),
-            "preparing": _("Bluetooth connected · Preparing remote features"),
-            "reconnecting": _("Paired · Reconnecting"),
-            "sleeping": _("Paired · Insert the S Pen to reconnect"),
-            "pairing": _("Pairing S Pen…"),
-            "pairing-needed": _("Could not pair · Remove and reinsert S Pen"),
-            "unpaired": _("Not paired · Insert the S Pen to pair"),
-        }.get(phase)
-        if phase == "ready":
-            remote_status = (
-                _("Connected and ready for pointer mode") if pointer
-                else _("Connected and ready for air gestures")
-            )
-        self.pen_remote_status.set_label(remote_status)
-        if not remote_enabled:
-            status = _("Inserted") if state.pen_state == "docked" else _("Not inserted")
-        else:
-            status = {
-                "docked": _("Docked and charging") if state.pen_charging else _("Docked"),
-                "nearby": _("Connected"),
-                "paired": _("Insert the S Pen to reconnect it"),
-                "unpaired": _("Not paired"),
-                "unavailable": _("Hardware service unavailable"),
-            }.get(state.pen_state, _("Unknown state"))
-        self.pen_status.set_label(status)
-        resource = {
-            "tip-right": "/io/github/agcarbajo/GalaxyCompanion/images/spen-tip-right.svg",
-            "tip-left": "/io/github/agcarbajo/GalaxyCompanion/images/spen-tip-left.svg",
-        }.get(state.pen_orientation, "/io/github/agcarbajo/GalaxyCompanion/images/spen-tip-left.svg")
-        self.pen_picture.set_resource(resource)
+        shown = page_models.pen_status(self.hardware.state, self.settings)
+        self.pen_remote_status.set_label(shown["remote"])
+        self.pen_status.set_label(shown["status"])
+        self.pen_picture.set_resource(
+            f"/io/github/agcarbajo/GalaxyCompanion/images/spen-{shown['orientation'] or 'tip-left'}.svg")
         self.pen_picture.set_can_shrink(True)
         self.pen_picture.set_halign(Gtk.Align.CENTER)
 
-        if state.pen_battery >= 0:
-            self.battery_icon.set_from_icon_name("battery-good-symbolic")
-            self.battery_bar.set_fraction(state.pen_battery / 100)
-            self.battery_bar.set_text(f"{state.pen_battery}%")
-            self.battery_row.set_subtitle(_("Last measured level") if state.pen_state == "paired" else "")
-        else:
-            self.battery_icon.set_from_icon_name("battery-missing-symbolic")
-            self.battery_bar.set_fraction(0)
-            self.battery_bar.set_text(_("Unknown"))
-            self.battery_row.set_subtitle(_("Insert the S Pen to read its battery"))
+        battery = shown["battery"]
+        self.battery_icon.set_from_icon_name(
+            "battery-good-symbolic" if battery["known"] else "battery-missing-symbolic")
+        self.battery_bar.set_fraction(battery["level"] / 100)
+        self.battery_bar.set_text(battery["text"])
+        self.battery_row.set_subtitle(battery["subtitle"])
 
     def _show_about(self, _button):
-        state = self.hardware.state
         summary = system_summary.rows()
-        profile = self.device.profile_path or "none (generic device)"
-        debug = (
-            f"Application version: {VERSION}\n"
-            f"Device: {self.device.name} ({self.device.id})\n"
-            f"Device profile: {profile}\n"
-            f"Features: {', '.join(sorted(self.device.features)) or 'none'}\n"
-            f"Kernel: {os.uname().release}\n"
-            f"S Pen: {state.pen_state}\n"
-            f"Orientation: {state.pen_orientation}\n"
-            f"Battery: {state.pen_battery}\n"
-            f"Cover keyboard: {state.keyboard_model or 'not reported'}\n"
-            f"Remapping: {'available' if state.remapping_available else 'unavailable'}\n"
-            f"S Pen button actions: {'available' if state.button_actions_available else 'unavailable'}"
-            f"\nHaptics: {'available' if state.haptics_available else 'unavailable'}"
-        )
-        image_note = ("\n\n" + _("The picture on Home is Samsung's official one for this device, downloaded once from Samsung.")
-                      if self.settings.get_boolean("official-device-image") else "")
         about = Adw.AboutWindow(
             transient_for=self,
             application_name="Galaxy Companion",
@@ -1359,36 +1132,15 @@ class CompanionWindow(Adw.ApplicationWindow):
             website=PROJECT_URL,
             issue_url=PROJECT_URL + "/issues",
             license_type=Gtk.License.MIT_X11,
-            comments=GLib.markup_escape_text(
-                _("Hardware settings for the {device}.").format(device=self.device.name)
-                + image_note
-            ) + "\n\n" + system_summary.markup(summary),
-            debug_info=system_summary.text(summary) + "\n\n" + debug,
+            comments=GLib.markup_escape_text(page_models.about_comments(self.device, self.settings))
+            + "\n\n" + system_summary.markup(summary),
+            debug_info=page_models.debug_info(self.device, self.hardware.state, system_summary.text(summary)),
             debug_info_filename="galaxy-companion-hardware.txt",
         )
-        about.add_credit_section(
-            _("Original port creator"),
-            ["@agcarbajo https://github.com/agcarbajo"],
-        )
-        port = self.device.port
-        if port.get("name"):
-            about.add_credit_section(
-                _("Hardware enablement"),
-                [port["name"] + (" " + port["website"] if port.get("website") else "")],
-            )
-        about.add_credit_section(
-            _("Official device pictures"),
-            ["JeyKul https://github.com/JeyKul"],
-        )
-        if self.device.has("spen-remote"):
-            about.add_credit_section(
-                _("Air pointer inspiration"),
-                ["PenMouse S — Jakub J (@jojczak)"],
-            )
-            about.add_link(
-                _("PenMouse S on GitHub"),
-                "https://github.com/jojczak/PenMouseS",
-            )
+        for section, people in page_models.about_credits(self.device):
+            about.add_credit_section(section, people)
+        for title, url in page_models.about_links(self.device):
+            about.add_link(title, url)
         if self.device.has("keyboard-cover"):
             add_keyboard_diagnostics(about)
         add_extension_restart(about)

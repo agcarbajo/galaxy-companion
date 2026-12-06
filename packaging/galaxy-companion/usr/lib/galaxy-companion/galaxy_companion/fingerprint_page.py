@@ -5,15 +5,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from .fingerprint import FingerprintManager
 from .fingerprint_state import FINGERS, MAX_PRINTS
 from .i18n import _
-
-FINGER_NAMES = dict(zip(FINGERS, (
-    "Right index finger", "Left index finger", "Right thumb", "Left thumb",
-    "Right middle finger", "Left middle finger", "Right ring finger",
-    "Left ring finger", "Right little finger", "Left little finger")))
-
-
-def finger_label(finger):
-    return _(FINGER_NAMES.get(finger, "Fingerprint"))
+from .page_models import FINGER_NAMES, finger_label, fingerprint_error, fingerprint_operation  # noqa: F401
 
 
 class FingerprintPage(Adw.PreferencesPage):
@@ -205,93 +197,42 @@ class FingerprintPage(Adw.PreferencesPage):
         if state["mode"] == "list":
             self.set_controls()
             return
-        status = state["status"]
-        busy = self.running
+        shown = fingerprint_operation(state, self.running)
         # Keep guidance/progress/Cancel on screen during enrollment, including
         # narrow portrait windows, instead of below the entire saved list.
-        enrolling = state["mode"] == "enroll"
-        self.saved.set_visible(not (busy and enrolling))
-        self.scan_group.set_visible(not (busy and enrolling))
-        self.cancel_button.set_visible(busy)
-        self.cancel_button.set_sensitive(status != "stopping")
+        self.saved.set_visible(not shown["hide_lists"])
+        self.scan_group.set_visible(not shown["hide_lists"])
+        self.cancel_button.set_visible(shown["cancel_visible"])
+        self.cancel_button.set_sensitive(shown["cancel_sensitive"])
         self.set_controls()
-        self.progress.set_visible(enrolling)
-        self.samples.set_visible(enrolling)
-        if state["aggregates"] or not state["contact_seen"] or status == "completed":
-            coverage = state["coverage"]
-            accepted = state["accepted"]
-            self.progress.set_fraction(coverage / 100)
-            self.progress.set_text(f"{coverage}%")
-            self.samples.set_label(_("{accepted} valid readings · approximately {remaining} more · {retries} retries").format(
-                accepted=accepted, remaining=max(0, 17 - accepted) if status != "completed" else 0, retries=state["retries"]))
-        else:
-            # Native stages measure algorithm progress, NOT finger placements.
-            fraction = min(0.99, state["stages"] / max(1, state["total_stages"]))
-            self.progress.set_fraction(fraction)
-            self.progress.set_text(f"{round(fraction * 100)}%")
-            self.samples.set_label(_("{stages} of {total} processing stages · {retries} retries").format(stages=state["stages"], total=state["total_stages"], retries=state["retries"]))
-        title = {
-            "starting": _("Preparing reader…"), "running": _("Registering {finger}").format(finger=finger_label(state.get("finger"))) if enrolling else _("Reading fingerprint…"),
-            "stopping": _("Stopping safely…"), "completed": _("Fingerprint registered"),
-            "matched": _("Fingerprint recognized"),
-            "not-matched": _("Fingerprint not recognized"), "deleted": _("Fingerprint deleted"),
-            "cancelled": _("Cancelled"), "timeout": _("Cancelled"), "failed": _("Could not complete the operation"),
-        }.get(status, _("Ready"))
-        self.status.set_label(title)
-        text = {
-            "place": _("Place your finger on the fingerprint icon, hold briefly, then lift it completely.") if enrolling else _("Place your finger on the reader and hold until the result."),
-            "hold": _("Keep your finger still while the reader lights up."),
-            "accepted": _("Good reading. Lift your finger and touch again at a slightly different angle."),
-            "retry": _("The reading was not clear. Lift your finger, cover the reader fully and try again."),
-        }.get(state.get("feedback"), "")
-        if status == "completed":
-            text = _("Ready to use in Ubuntu login and the lock screen. The reader has been released.")
-        elif status == "matched":
-            text = ""
-            self.matched_finger = state.get("matched_finger")
+        self.progress.set_visible(shown["enrolling"])
+        self.samples.set_visible(shown["enrolling"])
+        self.progress.set_fraction(shown["fraction"])
+        self.progress.set_text(shown["progress_text"])
+        self.samples.set_label(shown["samples"])
+        self.status.set_label(shown["title"])
+        if state["status"] == "matched":
+            self.matched_finger = shown["matched"]
             self.highlight_match()
-        elif status == "not-matched":
-            text = _("None of your saved fingerprints matched. You can scan again.")
-        elif status == "deleted":
-            text = _("Your other fingerprints and password are unchanged.")
-        elif status in ("cancelled", "timeout"):
-            text = _("The reader is available again. You can start another operation.")
-        elif status == "failed":
-            text = self.error_text(state.get("error"))
-        elif status == "starting":
-            text = _("Ubuntu may ask for authorization. Do not touch the reader until the icon appears.")
-        self.feedback.set_label(text)
-        self.feedback.set_visible(bool(text))
+        self.feedback.set_label(shown["text"])
+        self.feedback.set_visible(bool(shown["text"]))
         for css in ("error", "success"):
             self.feedback.remove_css_class(css)
-        if status == "running" and state.get("feedback") == "retry":
-            self.feedback.add_css_class("error")
-        elif status == "running" and state.get("feedback") == "accepted":
-            self.feedback.add_css_class("success")
-        self.symbol.set_from_icon_name("emblem-ok-symbolic" if status in ("completed", "matched", "deleted") else "dialog-warning-symbolic" if status in ("failed", "not-matched") else "auth-fingerprint-symbolic")
-        for css in ("success", "error"):
             self.status.remove_css_class(css)
-        if status in ("completed", "matched"):
-            self.status.add_css_class("success")
-        elif status in ("failed", "not-matched"):
-            self.status.add_css_class("error")
-        line = f"{status} · {state.get('last_result', '')} · {state['coverage']}% · {state['accepted']} · {state['retries']}"
-        if line != self.last_line:
-            self.last_line = line
+        if shown["feedback_tone"]:
+            self.feedback.add_css_class(shown["feedback_tone"])
+        if shown["tone"]:
+            self.status.add_css_class(shown["tone"])
+        self.symbol.set_from_icon_name({"ok": "emblem-ok-symbolic", "warning": "dialog-warning-symbolic"}.get(
+            shown["icon"], "auth-fingerprint-symbolic"))
+        if shown["log_line"] != self.last_line:
+            self.last_line = shown["log_line"]
             buffer = self.log.get_buffer()
-            buffer.insert(buffer.get_end_iter(), line + "\n")
+            buffer.insert(buffer.get_end_iter(), shown["log_line"] + "\n")
 
     @staticmethod
     def error_text(error):
-        if error in ("AlreadyInUse", "ClaimDevice"):
-            return _("The reader is in use. Close the fingerprint dialog in Ubuntu Settings and try again.")
-        if error in ("PermissionDenied", "NotAuthorized"):
-            return _("Authorization was denied. Unlock your session and try again.")
-        if error in ("NoEnrolledPrints",):
-            return _("No saved fingerprints were found. Add one first.")
-        if error == "AlreadyEnrolled":
-            return _("That finger is already registered, or all ten spaces are occupied.")
-        return _("The reader could not complete the request. Try again; details are saved in Diagnostics.")
+        return fingerprint_error(error)
 
     def finished(self, state):
         self.cancel_button.set_visible(False)

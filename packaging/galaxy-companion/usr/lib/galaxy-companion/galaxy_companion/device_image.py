@@ -32,6 +32,7 @@ import json
 import os
 from pathlib import Path
 import re
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -227,3 +228,29 @@ def fetch(model, product_code=""):
     temporary.write_bytes(data)
     os.replace(temporary, path)
     return path
+
+
+def load(device, settings, on_ready):
+    """Call on_ready(path) with this device's picture, from the cache at once
+    or downloaded on a thread and delivered through the GLib main loop.
+    Nothing happens when the picture is turned off or cannot be had: the
+    caller keeps its generic icon."""
+    if not settings.get_boolean("official-device-image"):
+        return
+    code = product_code(device)
+    if not device.model and not code:
+        return
+    path = cached(device.model, code)
+    if path:
+        on_ready(path)
+        return
+
+    def worker():
+        try:
+            found = fetch(device.model, code)
+        except (OSError, ValueError, KeyError, StopIteration) as error:
+            print(f"No device image: {error}", flush=True)
+            return
+        GLib.idle_add(lambda: on_ready(found) and False)
+
+    threading.Thread(target=worker, daemon=True).start()
