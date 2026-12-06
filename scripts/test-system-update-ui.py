@@ -109,6 +109,7 @@ with patch.object(update_page.Gio.Subprocess, "new"), patch.object(update_page.b
         pen_state="nearby", pen_orientation="tip-left", pen_battery=70,
         keyboard_model="EF-DX920", remapping_available=True,
         button_actions_available=True, haptics_available=True))
+    window.settings = SimpleNamespace(get_boolean=lambda key: key == "official-device-image")
     with patch.object(window_module.Adw, "AboutWindow") as about, \
          patch.object(window_module, "add_keyboard_diagnostics"), \
          patch.object(window_module.system_summary, "rows", return_value=[
@@ -118,6 +119,13 @@ with patch.object(update_page.Gio.Subprocess, "new"), patch.object(update_page.b
         comments = about.call_args.kwargs["comments"]
         for value in ("v1.2.0", "7.2", "Ubuntu 24.04", "SM8550", "12 GiB", "1 h"):
             assert value in comments
+        # where the picture on Home comes from, while it is turned on
+        assert "Samsung" in comments
+    window.settings = SimpleNamespace(get_boolean=lambda key: False)
+    with patch.object(window_module.Adw, "AboutWindow") as about, \
+         patch.object(window_module, "add_keyboard_diagnostics"):
+        window_module.CompanionWindow._show_about(window, None)
+        assert "Samsung" not in about.call_args.kwargs["comments"]
         assert "<b>" in comments
         about.return_value.present.assert_called_once()
     window.present()

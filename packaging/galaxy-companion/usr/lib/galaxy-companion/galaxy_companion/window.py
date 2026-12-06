@@ -1348,6 +1348,8 @@ class CompanionWindow(Adw.ApplicationWindow):
             f"S Pen button actions: {'available' if state.button_actions_available else 'unavailable'}"
             f"\nHaptics: {'available' if state.haptics_available else 'unavailable'}"
         )
+        image_note = ("\n\n" + _("The picture on Home is Samsung's official one for this device, downloaded once from Samsung.")
+                      if self.settings.get_boolean("official-device-image") else "")
         about = Adw.AboutWindow(
             transient_for=self,
             application_name="Galaxy Companion",
@@ -1359,6 +1361,7 @@ class CompanionWindow(Adw.ApplicationWindow):
             license_type=Gtk.License.MIT_X11,
             comments=GLib.markup_escape_text(
                 _("Hardware settings for the {device}.").format(device=self.device.name)
+                + image_note
             ) + "\n\n" + system_summary.markup(summary),
             debug_info=system_summary.text(summary) + "\n\n" + debug,
             debug_info_filename="galaxy-companion-hardware.txt",
