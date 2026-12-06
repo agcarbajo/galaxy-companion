@@ -106,8 +106,16 @@ class Hardware(QObject):
     def __init__(self):
         super().__init__()
         self._props = {}
-        self._proxy = Gio.DBusProxy.new_for_bus_sync(
-            Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None, HW_BUS, HW_PATH, HW_BUS, None)
+        try:
+            self._proxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None, HW_BUS, HW_PATH, HW_BUS, None)
+        except GLib.Error:
+            # The service could not be started (it failed, or this device has
+            # nothing it drives): keep the window, say so on the home page,
+            # and pick the service up if it starts later
+            self._proxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None,
+                HW_BUS, HW_PATH, HW_BUS, None)
         self._proxy.connect("g-properties-changed", lambda *_args: self.refresh())
         # The service may start after us or restart
         self._proxy.connect("notify::g-name-owner", lambda *_args: self.refresh())
