@@ -13,6 +13,7 @@ such as a battery charge limit where the device supports them.
 ## Compatible devices
 
 - Galaxy Tab S9 Ultra (SM-X910)
+- Galaxy Tab S7+ (SM-T970)
 - Galaxy S9+ (SM-G965F)
 
 Other devices run with the features that can be detected without a profile.
