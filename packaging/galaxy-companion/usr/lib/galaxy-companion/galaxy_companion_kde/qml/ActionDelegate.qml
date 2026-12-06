@@ -14,12 +14,16 @@ FormCard.AbstractFormDelegate {
     readonly property var choices: catalogue.penActions
     property string current: companionSettings.getString(key)
     property string target: companionSettings.target(key)
-    readonly property var choice: {
+    // By id: each read of catalogue.penActions gives new objects, so
+    // indexOf(choice) never found the stored action and the list always
+    // showed the first one
+    readonly property int choiceIndex: {
         for (var i = 0; i < choices.length; i++)
             if (choices[i].id === current)
-                return choices[i]
-        return choices[0]
+                return i
+        return 0
     }
+    readonly property var choice: choices[choiceIndex]
 
     background: null
     contentItem: ColumnLayout {
@@ -40,7 +44,7 @@ FormCard.AbstractFormDelegate {
                 id: combo
                 model: root.choices
                 textRole: "label"
-                currentIndex: Math.max(0, root.choices.indexOf(root.choice))
+                currentIndex: root.choiceIndex
                 onActivated: companionSettings.setString(root.key, root.choices[currentIndex].id)
             }
             QQC2.Button {
