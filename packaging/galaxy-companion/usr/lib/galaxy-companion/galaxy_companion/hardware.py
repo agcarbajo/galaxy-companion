@@ -40,24 +40,30 @@ class HardwareClient(GObject.Object):
         super().__init__()
         self.state = HardwareState()
         self.proxy = None
-        Gio.DBusProxy.new_for_bus(
-            Gio.BusType.SESSION,
-            Gio.DBusProxyFlags.NONE,
-            None,
-            BUS_NAME,
-            OBJECT_PATH,
-            INTERFACE,
-            None,
-            self._proxy_ready,
-        )
+        self._connect(Gio.DBusProxyFlags.NONE)
 
-    def _proxy_ready(self, _source, result):
+    def _connect(self, flags):
+        Gio.DBusProxy.new_for_bus(Gio.BusType.SESSION, flags, None, BUS_NAME, OBJECT_PATH, INTERFACE,
+                                  None, self._proxy_ready, flags)
+
+    def _proxy_ready(self, _source, result, flags):
         try:
             self.proxy = Gio.DBusProxy.new_for_bus_finish(result)
         except GLib.Error:
+            # The service could not be started (it failed, or this device has
+            # nothing it drives): watch for it instead, so a later start or a
+            # restart of the service still reaches the window.
+            if flags == Gio.DBusProxyFlags.NONE:
+                self._connect(Gio.DBusProxyFlags.DO_NOT_AUTO_START)
             return
         self.proxy.connect("g-properties-changed", self._properties_changed)
+        self.proxy.connect("notify::g-name-owner", self._properties_changed)
         self._read_properties()
+
+    @property
+    def available(self):
+        """Whether the hardware service is running and answering."""
+        return self.proxy is not None and self.proxy.get_name_owner() is not None
 
     def _properties_changed(self, *_args):
         self._read_properties()
@@ -86,6 +92,12 @@ class HardwareClient(GObject.Object):
             haptics_available=self._value("HapticsAvailable", False),
         )
         self.emit("state-changed")
+
+    def trigger_mapping(self, mapping):
+        """Run what a gesture or key is set to, as if it had happened."""
+        if self.proxy is None:
+            return
+        self.proxy.call("TriggerMapping", GLib.Variant("(s)", (mapping,)), Gio.DBusCallFlags.NONE, 3000, None, None)
 
     def vibrate(self, duration_ms=80, magnitude=65535):
         if self.proxy is None:
