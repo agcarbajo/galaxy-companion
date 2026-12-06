@@ -14,9 +14,15 @@ Kirigami.ApplicationWindow {
     readonly property bool hasPen: catalogue.has("spen") && (catalogue.has("spen-dock") || catalogue.has("spen-remote"))
 
     globalDrawer: Kirigami.GlobalDrawer {
+        id: drawer
         modal: !root.wideScreen
         collapsible: true
         collapsed: !root.wideScreen
+        // A wide window shows the pages as a sidebar; a narrow one behind
+        // the menu button. Kirigami does not open a drawer that stops being
+        // modal, so a window made wider would keep only the menu button.
+        onModalChanged: drawerOpen = !modal
+        Component.onCompleted: drawerOpen = !modal
         actions: [
             Kirigami.Action {
                 text: catalogue.tr("Home")
