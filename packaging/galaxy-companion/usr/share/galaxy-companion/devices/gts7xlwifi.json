@@ -1,0 +1,57 @@
+{
+  "id": "gts7xlwifi",
+  "name": "Galaxy Tab S7+",
+  "model": "SM-T970",
+  "form_factor": "tablet",
+  "soc": "Qualcomm Snapdragon 865 (SM8250)",
+  "match": {
+    "compatible": [
+      "samsung,gts7xlwifi"
+    ],
+    "model": [
+      "Samsung Galaxy Tab S7+ (Wi-Fi)"
+    ]
+  },
+  "features": [
+    "spen",
+    "spen-dock",
+    "spen-remote",
+    "keyboard-cover",
+    "haptics",
+    "flashlight",
+    "-fingerprint"
+  ],
+  "port": {
+    "name": "gts7xl-mainline (Arch Linux ARM)",
+    "website": "https://github.com/JeyKul/gts7xl-mainline",
+    "issues": "https://github.com/JeyKul/gts7xl-mainline/issues"
+  },
+  "spen": {
+    "digitizer_input": "Wacom W90xx Pen",
+    "digitizer_driver": "samsung-w90xx",
+    "dock_attribute": "pen_docked",
+    "ble_reset_attribute": "pen_ble_reset",
+    "pointer_aspect": 1.6
+  },
+  "keyboard_cover": {
+    "input_prefix": "Samsung Book Cover Keyboard",
+    "pogo_driver": "samsung-stm32-pogo",
+    "validated": [],
+    "models": [
+      {
+        "model": "EF-DT970",
+        "name": "Galaxy Tab S7+ Book Cover Keyboard",
+        "protocol": 1,
+        "ai_key": false,
+        "touchpad": true
+      }
+    ]
+  },
+  "haptics": {
+    "vibrator_input": "regulator-haptic",
+    "fixed_intensity": false
+  },
+  "flashlight": {
+    "led": "white:flash"
+  }
+}
