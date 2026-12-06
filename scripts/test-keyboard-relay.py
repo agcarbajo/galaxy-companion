@@ -40,4 +40,36 @@ with patch.object(module['os'], 'read', return_value=data):
     s._keyboard_event(None, module['GLib'].IO_IN)
 assert s.keyboard_forwarded == {33}
 assert (1, 32, 1) not in [call.args for call in s.virtual_keyboard.emit.call_args_list]
-print('PASS cover disconnect, stale release, held key, SYN_DROPPED and recovery; no input devices opened')
+
+# The relay runs on its own thread, so a busy main loop cannot hold back a
+# release; special keys still reach the main loop for their actions.
+import threading
+import time
+cover_r, cover_w = os.pipe()
+stop_r, stop_w = os.pipe()
+s.keyboard_fd = cover_r
+s.keyboard_stop = (stop_r, stop_w)
+s.keyboard_forwarded = set()
+s.keyboard_dropped = False
+s.virtual_keyboard.reset_mock()
+s._mapping_for_code = lambda code: 'key-x' if code == 40 else None
+s.keyboard_suppressed = frozenset({'key-x'})
+idle = []
+module['GLib'].idle_add = lambda *args: idle.append(args)
+relay = threading.Thread(target=s._keyboard_relay, args=(cover_r, stop_r), daemon=True)
+s.keyboard_watch = relay
+relay.start()
+os.write(cover_w, pack(0, 0, 1, 30, 1) + pack(0, 0, 0, 0, 0) + pack(0, 0, 1, 40, 1) + pack(0, 0, 0, 0, 0))
+deadline = time.monotonic() + 5
+while (30 not in s.keyboard_forwarded or not idle) and time.monotonic() < deadline:
+    time.sleep(0.01)
+assert s.keyboard_forwarded == {30}, s.keyboard_forwarded
+assert (1, 40, 1) not in [call.args for call in s.virtual_keyboard.emit.call_args_list]
+assert idle and idle[0][1:] == ('key-x', 40, True), idle
+s._close_keyboard_reader()
+relay.join(2)
+assert not relay.is_alive(), 'The relay thread must stop when the reader closes'
+assert s.keyboard_fd is None and not s.keyboard_forwarded
+assert (1, 30, 0) in [call.args for call in s.virtual_keyboard.emit.call_args_list]
+os.close(cover_w)
+print('PASS cover disconnect, stale release, held key, SYN_DROPPED, recovery and threaded relay; no input devices opened')

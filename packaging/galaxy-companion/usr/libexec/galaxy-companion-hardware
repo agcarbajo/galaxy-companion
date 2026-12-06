@@ -11,8 +11,10 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import struct
 import subprocess
+import threading
 import time
 
 import dbus
@@ -516,6 +518,17 @@ class ButtonGestures:
 
 
 class HardwareService:
+    # The cover keyboard is relayed by its own thread (see _keyboard_relay).
+    # This lock covers what that thread shares with the main loop: the
+    # forwarded-key set, the drop state and the reader's file descriptors.
+    # One service per process, so a class attribute is enough, and it keeps
+    # the lock available to tests that build the object without __init__.
+    keyboard_lock = threading.RLock()
+    keyboard_watch = None
+    keyboard_stop = None
+    keyboard_codes = {}
+    keyboard_suppressed = frozenset()
+
     def __init__(self):
         self.connection = None
         self.registration = None
@@ -570,6 +583,10 @@ class HardwareService:
             "changed::spen-remote-mode", self._remote_mode_changed
         )
         self._migrate_keyboard_codes()
+        # Connected before the first read: GSettings only reports changes to
+        # keys that were read with a handler in place.
+        self.settings.connect("changed", self._refresh_keyboard_table)
+        self._refresh_keyboard_table()
         # Only a cover to relay, or a pen or Bixby button whose actions press
         # keys, needs the virtual keyboard; elsewhere it would be a phantom
         # input device.
@@ -1301,54 +1318,100 @@ class HardwareService:
         if not path:
             return
         try:
-            self.keyboard_fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
-            fcntl.ioctl(self.keyboard_fd, EVIOCGRAB, 1)
+            fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         except OSError:
-            self.keyboard_fd = None
             return
-        self.keyboard_watch = GLib.io_add_watch(
-            self.keyboard_fd,
-            GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,
-            self._keyboard_event,
-        )
+        try:
+            fcntl.ioctl(fd, EVIOCGRAB, 1)
+        except OSError:
+            os.close(fd)
+            return
+        stop_read, stop_write = os.pipe()
+        with self.keyboard_lock:
+            self.keyboard_fd = fd
+            self.keyboard_stop = (stop_read, stop_write)
+            # Its own thread, not a main-loop watch: the main loop also makes
+            # blocking D-Bus calls (BlueZ, the pen's BLE link) and polls sysfs.
+            # A key release that waits behind one of those reaches the
+            # compositor late, and the compositor repeats the key until it
+            # does ("de repeeeeente").
+            self.keyboard_watch = threading.Thread(
+                target=self._keyboard_relay, args=(fd, stop_read),
+                name="keyboard-relay", daemon=True,
+            )
+            self.keyboard_watch.start()
+
+    def _keyboard_relay(self, fd, stop):
+        poller = select.poll()
+        poller.register(fd, select.POLLIN)
+        poller.register(stop, select.POLLIN)
+        while True:
+            ready = dict(poller.poll())
+            if stop in ready:
+                return
+            events = ready.get(fd, 0)
+            condition = GLib.IO_IN if events & select.POLLIN else 0
+            if events & (select.POLLHUP | select.POLLERR | select.POLLNVAL):
+                condition |= GLib.IO_HUP
+            with self.keyboard_lock:
+                if self.keyboard_fd != fd:
+                    return
+                if self._keyboard_event(None, condition) == GLib.SOURCE_REMOVE:
+                    return
 
     def _close_keyboard_reader(self):
-        # The virtual device outlives a disconnected cover. Without releases
-        # the compositor keeps repeating its last key indefinitely.
-        self._release_keyboard_keys()
-        if self.keyboard_fd is not None:
+        with self.keyboard_lock:
+            # The virtual device outlives a disconnected cover. Without
+            # releases the compositor keeps repeating its last key forever.
+            self._release_keyboard_keys()
+            fd, self.keyboard_fd = self.keyboard_fd, None
+            relay, self.keyboard_watch = self.keyboard_watch, None
+            stop, self.keyboard_stop = self.keyboard_stop, None
+        if stop is not None:
+            os.write(stop[1], b"x")
+        if relay is not None and relay is not threading.current_thread():
+            relay.join(2)
+        if fd is not None:
             try:
-                fcntl.ioctl(self.keyboard_fd, EVIOCGRAB, 0)
+                fcntl.ioctl(fd, EVIOCGRAB, 0)
             except OSError:
                 pass
-            os.close(self.keyboard_fd)
-            self.keyboard_fd = None
-        self.keyboard_watch = None
+            os.close(fd)
+        if stop is not None:
+            for end in stop:
+                os.close(end)
 
     def _release_keyboard_keys(self):
-        if self.virtual_keyboard is not None:
-            for code in getattr(self, "keyboard_forwarded", set()):
-                self.virtual_keyboard.emit(EV_KEY, code, 0)
-            self.virtual_keyboard.emit(EV_SYN, SYN_REPORT, 0)
-        self.keyboard_forwarded = set()
-        self.keyboard_dropped = False
+        with self.keyboard_lock:
+            if self.virtual_keyboard is not None:
+                for code in getattr(self, "keyboard_forwarded", set()):
+                    self.virtual_keyboard.emit(EV_KEY, code, 0)
+                self.virtual_keyboard.emit(EV_SYN, SYN_REPORT, 0)
+            self.keyboard_forwarded = set()
+            self.keyboard_dropped = False
 
     def _reconcile_keyboard_keys(self):
-        if self.keyboard_fd is None or not self.keyboard_forwarded:
-            return
-        keys = bytearray(KEY_MAX // 8 + 1)
-        try:
-            fcntl.ioctl(self.keyboard_fd, EVIOCGKEY | (len(keys) << 16), keys, True)
-        except OSError:
+        with self.keyboard_lock:
+            if self.keyboard_fd is None or not self.keyboard_forwarded:
+                return
+            keys = bytearray(KEY_MAX // 8 + 1)
+            try:
+                fcntl.ioctl(self.keyboard_fd, EVIOCGKEY | (len(keys) << 16), keys, True)
+                lost = False
+            except OSError:
+                lost = True
+            if not lost:
+                released = {code for code in self.keyboard_forwarded
+                            if not keys[code // 8] & (1 << (code % 8))}
+                for code in released:
+                    self.virtual_keyboard.emit(EV_KEY, code, 0)
+                if released:
+                    self.virtual_keyboard.emit(EV_SYN, SYN_REPORT, 0)
+                    self.keyboard_forwarded.difference_update(released)
+        # Outside the lock: closing waits for the relay thread, which may be
+        # waiting for the lock.
+        if lost:
             self._close_keyboard_reader()
-            return
-        released = {code for code in self.keyboard_forwarded
-                    if not keys[code // 8] & (1 << (code % 8))}
-        for code in released:
-            self.virtual_keyboard.emit(EV_KEY, code, 0)
-        if released:
-            self.virtual_keyboard.emit(EV_SYN, SYN_REPORT, 0)
-            self.keyboard_forwarded.difference_update(released)
 
     def _ensure_pen_reader(self):
         if self.pen_fd is not None:
@@ -1414,16 +1477,12 @@ class HardwareService:
             if event_type == EV_KEY:
                 self.keyboard_capture.record(code, value)
                 mapping = self._mapping_for_code(code)
-                if mapping and (
-                    self.settings.get_string(mapping) != "none"
-                    or mapping in DEFAULT_KEY_ACTIONS
-                ):
+                if mapping and mapping in self.keyboard_suppressed:
                     suppress = True
                     if value == 1:
-                        self._replace_dynamic(LastSpecialKey=f"{mapping}:{code}")
-                        self.execute_mapping(mapping)
+                        GLib.idle_add(self._special_key, mapping, code, True)
                 elif mapping and value == 1:
-                    self._replace_dynamic(LastSpecialKey=f"{mapping}:{code}")
+                    GLib.idle_add(self._special_key, mapping, code, False)
             if not suppress and self.virtual_keyboard is not None:
                 self.virtual_keyboard.emit(event_type, code, value)
                 if event_type == EV_KEY:
@@ -1434,8 +1493,33 @@ class HardwareService:
         return GLib.SOURCE_CONTINUE
 
     def _mapping_for_code(self, code):
-        sources = self.settings.get_value("keyboard-source-codes").unpack()
-        return next((name for name, source in sources.items() if source == code), None)
+        return self.keyboard_codes.get(code)
+
+    def _refresh_keyboard_table(self, *_args):
+        """Which physical keys are special, read once per settings change.
+
+        The relay thread consults these on every key instead of GSettings,
+        which belongs to the main loop.
+        """
+        schema = self.settings.props.settings_schema
+        codes = {}
+        for name, source in self.settings.get_value("keyboard-source-codes").unpack().items():
+            codes.setdefault(source, name)
+        suppressed = frozenset(
+            name for name in codes.values()
+            if name in DEFAULT_KEY_ACTIONS
+            or (schema.has_key(name) and self.settings.get_string(name) != "none")
+        )
+        # Swapped as whole objects; the relay thread only ever reads them.
+        self.keyboard_codes = codes
+        self.keyboard_suppressed = suppressed
+
+    def _special_key(self, mapping, code, execute):
+        # On the main loop: state publishing and actions are D-Bus and GLib work.
+        self._replace_dynamic(LastSpecialKey=f"{mapping}:{code}")
+        if execute:
+            self.execute_mapping(mapping)
+        return GLib.SOURCE_REMOVE
 
     def _virtual_output(self, _source, _condition):
         if self.virtual_keyboard is None:
