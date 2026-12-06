@@ -1376,6 +1376,10 @@ class CompanionWindow(Adw.ApplicationWindow):
                 _("Hardware enablement"),
                 [port["name"] + (" " + port["website"] if port.get("website") else "")],
             )
+        about.add_credit_section(
+            _("Official device pictures"),
+            ["JeyKul https://github.com/JeyKul"],
+        )
         if self.device.has("spen-remote"):
             about.add_credit_section(
                 _("Air pointer inspiration"),

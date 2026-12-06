@@ -121,6 +121,8 @@ with patch.object(update_page.Gio.Subprocess, "new"), patch.object(update_page.b
             assert value in comments
         # where the picture on Home comes from, while it is turned on
         assert "Samsung" in comments
+        credits = about.return_value.add_credit_section.call_args_list
+        assert any("JeyKul" in str(call) for call in credits)
     window.settings = SimpleNamespace(get_boolean=lambda key: False)
     with patch.object(window_module.Adw, "AboutWindow") as about, \
          patch.object(window_module, "add_keyboard_diagnostics"):
