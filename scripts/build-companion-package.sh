@@ -52,13 +52,12 @@ find "$staging/usr/lib/galaxy-companion" -type d -name '__pycache__' -empty -del
 chown -R root:root "$staging"
 find "$staging" -type d -exec chmod 0755 {} +
 find "$staging" -type f -exec chmod 0644 {} +
-chmod 0755 "$staging/usr/bin/galaxy-companion" \
-	"$staging/usr/bin/gts9u-update" \
-	"$staging/DEBIAN/postinst" "$staging/DEBIAN/postrm"
-# Everything in libexec is something polkit or the window runs, so mark the
-# whole directory rather than a list: the boot helpers were missing from the
-# list they were meant to be on, and shipped unexecutable because of it.
-find "$staging/usr/libexec" -type f -exec chmod 0755 {} +
+chmod 0755 "$staging/DEBIAN/postinst" "$staging/DEBIAN/postrm"
+# Everything in bin and libexec is run (by a launcher, polkit or the window),
+# so mark the whole directories rather than a list: the boot helpers and
+# then the KDE launcher were missing from the list they were meant to be on,
+# and shipped unexecutable because of it.
+find "$staging/usr/bin" "$staging/usr/libexec" -type f -exec chmod 0755 {} +
 find "$staging" -exec touch -h -d '@0' {} +
 
 dpkg-deb --root-owner-group --build "$staging" "$deb"
