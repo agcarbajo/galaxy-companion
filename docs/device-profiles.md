@@ -120,6 +120,7 @@ All sections are optional; only the ones a listed feature needs are read.
   "notification_led": {"led": "rgb:status",          // /sys/class/leds/<this>
                        "default_trigger": "..."},   // given back when the rules are off
   "bixby_key": {"input": "gpio-keys", "code": 212},  // evdev name and key code; read, never grabbed
+  "device_image": {"product_code_file": "/path/to/product-code"},  // optional, see "Device image"
   "charge_limit": {"method": "charge-behaviour",     // or "threshold"
                    "battery": "max170xx_battery",    // /sys/class/power_supply/<this>
                    "charger": "max77705-charger",    // has charge_behaviour (that method)
@@ -186,6 +187,31 @@ the brightness is in `io.github.agcarbajo.GalaxyCompanion.Flashlight`). Its
 icon, `galaxy-companion-flashlight-symbolic`, is the Tab S9 Ultra port's. A
 port that has its own tile names its `helper` and `schema` instead, and the
 Galaxy Companion tile is then not enabled (the Tab S9 Ultra).
+
+## Device image
+
+The Home page shows Samsung's own picture of the device. It comes from the
+public product store Samsung Account uses for a device's picture
+(`device_image.py`): `https://resources.samsungosp.com/v1/products/<code>.json`
+names the PNGs for a full product code or a bare model, with no account,
+registration or token. It is downloaded once into
+`~/.cache/galaxy-companion/device-image/`; the generic icon stays when Samsung
+cannot be reached. `official-device-image` (GSettings) turns it off.
+
+Samsung keeps several colours per model, and a device's own colour is in its
+factory product code (`SM-T970NDBEEUX`), on its EFS partition in
+`imei/prodcode.dat` (One UI reads it as `ril.product_code`). EFS is root-only,
+so `galaxy-companion-product-code.service` copies it once to
+`/var/lib/galaxy-companion/product-code`: it mounts `sec_efs` (or `efs`)
+read-only without journal replay, reads the file and unmounts. The store keeps
+each colour under one market's code, so after the device's own code the
+default product's code is tried with the device's colour letters in it
+(`SM-T970NZKECHN` -> `SM-T970NDBECHN`); on a device without a profile the
+product code also gives the model number (the store's answer tells where the
+model ends). No product code, or a colour the store lacks: the model's default
+picture. A port
+that keeps the code elsewhere names the file in
+`device_image.product_code_file`.
 
 ## Status LED
 
