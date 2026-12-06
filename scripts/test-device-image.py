@@ -78,12 +78,40 @@ class DeviceImageTests(unittest.TestCase):
         self.assertEqual(len(store.calls), 2)
 
     def test_colour_from_another_markets_code(self):
-        # SM-T970NDBEEUX is not kept; the default SM-T970NZKECHN with DB is
+        # SM-T970NDBEEUX is not kept; the same colour under CHN is
         path = self.fetch(TAB_S7, "SM-T970", "SM-T970NDBEEUX")
         self.assertEqual(path.name, "SM-T970NDBEEUX.png")
         self.assertEqual(TAB_S7.calls[-1], STORE + "images/SM-T970NDBECHN_330x330.png")
-        self.assertLessEqual(len(TAB_S7.calls), 7)
         self.assertEqual(device_image.cached("SM-T970", "SM-T970NDBEEUX"), path)
+
+    def test_tab_s9_ultra_beige_is_under_other_markets(self):
+        # The store as it is: beige (ZE) is not under the device's EUX nor
+        # under the default product's XID, only under EUB, XAR, XSA, KOO, INS
+        store = FakeStore(["SM-X910NZEIEUB", "SM-X910NZEAXAR", "SM-X910NZEIXSA",
+                           "SM-X910NZEAKOO", "SM-X910NZEAINS"],
+                          {"SM-X910": "SM-X910NZAAXID"})
+        path = self.fetch(store, "SM-X910", "SM-X910NZEIEUX")
+        self.assertEqual(path.name, "SM-X910NZEIEUX.png")
+        self.assertEqual(store.calls[-1], STORE + "images/SM-X910NZEIEUB_330x330.png")
+        self.assertEqual(len(store.calls), 3)
+
+    def test_colour_from_the_default_code_in_another_market(self):
+        # Only SM-X910NZEAXAR keeps it: the default's layout (variant A), and
+        # a market neither the device's nor the default's
+        store = FakeStore(["SM-X910NZEAXAR"], {"SM-X910": "SM-X910NZAAXID"})
+        path = self.fetch(store, "SM-X910", "SM-X910NZEIEUX")
+        self.assertEqual(store.calls[-1], STORE + "images/SM-X910NZEAXAR_330x330.png")
+        self.assertEqual(path.name, "SM-X910NZEIEUX.png")
+        # every code is asked for once at most
+        self.assertEqual(len(store.calls), len(set(store.calls)))
+
+    def test_other_markets_keep_model_colour_and_variant(self):
+        codes = device_image.other_markets("SM-X910NZEIEUX")
+        self.assertIn("SM-X910NZEIEUB", codes)
+        self.assertNotIn("SM-X910NZEIEUX", codes)
+        self.assertTrue(all(c.startswith("SM-X910NZEI") and len(c) == 14 for c in codes))
+        self.assertEqual(device_image.other_markets("SM-X910"), [])
+        self.assertEqual(device_image.other_markets(""), [])
 
     def test_without_a_product_code_the_default_colour(self):
         path = self.fetch(TAB_S7, "SM-T970")
@@ -94,9 +122,23 @@ class DeviceImageTests(unittest.TestCase):
     def test_default_colour_when_the_device_colour_is_not_kept(self):
         store = FakeStore(["SM-T970NZKECHN"], {"SM-T970": "SM-T970NZKECHN"})
         path = self.fetch(store, "SM-T970", "SM-T970NZNEEUX")
-        self.assertEqual(path.name, "SM-T970.png")
-        # the default is cached for the model, so the device finds it next time
+        self.assertEqual(store.calls[-1], STORE + "images/SM-T970_330x330.png")
+        # cached under the product code, so the device finds it next time
+        self.assertEqual(path.name, "SM-T970NZNEEUX.png")
         self.assertEqual(device_image.cached("SM-T970", "SM-T970NZNEEUX"), path)
+
+    def test_default_cached_before_the_code_is_not_reused_once_it_is_known(self):
+        self.fetch(TAB_S7, "SM-T970")
+        self.assertIsNotNone(device_image.cached("SM-T970"))
+        self.assertIsNone(device_image.cached("SM-T970", "SM-T970NDBEEUX"))
+
+    def test_network_error_caches_nothing(self):
+        def offline(url):
+            raise OSError("network is unreachable")
+        with self.assertRaises(OSError):
+            self.fetch(offline, "SM-X910", "SM-X910NZEIEUX")
+        self.assertIsNone(device_image.cached("SM-X910", "SM-X910NZEIEUX"))
+        self.assertIsNone(device_image.cached("SM-X910"))
 
     def test_model_comes_from_the_product_code_without_a_profile(self):
         pairs = device_image.model_candidates("SM-T970NDBEEUX")

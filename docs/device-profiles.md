@@ -204,14 +204,17 @@ factory product code (`SM-T970NDBEEUX`), on its EFS partition in
 so `galaxy-companion-product-code.service` copies it once to
 `/var/lib/galaxy-companion/product-code`: it mounts `sec_efs` (or `efs`)
 read-only without journal replay, reads the file and unmounts. The store keeps
-each colour under one market's code, so after the device's own code the
-default product's code is tried with the device's colour letters in it
-(`SM-T970NZKECHN` -> `SM-T970NDBECHN`); on a device without a profile the
-product code also gives the model number (the store's answer tells where the
-model ends). No product code, or a colour the store lacks: the model's default
-picture. A port
-that keeps the code elsewhere names the file in
-`device_image.product_code_file`.
+a colour under some markets' codes only, often not the device's own, so the
+colour is looked for in the device's own code, then in the same code with
+another market's three letters (`SM-X910NZEIEUX` -> `SM-X910NZEIEUB`), then in
+the default product's code with the device's colour letters in it
+(`SM-T970NZKECHN` -> `SM-T970NDBECHN`), in its market and in the others. That
+can take a few dozen small requests, once; the picture is cached under the
+product code. On a device without a profile the product code also gives the
+model number (the store's answer tells where the model ends). No product
+code, or a colour the store lacks: the model's default picture; no picture at
+all: the generic icon for the device's form factor. A port that keeps the code
+elsewhere names the file in `device_image.product_code_file`.
 
 ## Status LED
 

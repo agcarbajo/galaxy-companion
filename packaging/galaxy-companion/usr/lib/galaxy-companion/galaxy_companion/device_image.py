@@ -9,17 +9,24 @@ from a public file store, without an account or a token:
          "images": [{"url": ".../images/<code>_330x330.png", "resolution"}]}
 
 <model code> is a full product code (SM-T970NDBECHN: model, colour, market)
-or a bare model (SM-T970: its default colour). The store keeps each colour
-under one market's code, which need not be this device's, so after the
-device's own code the default product's code is tried with this device's
-colour letters in it (SM-T970NZKECHN -> SM-T970NDBECHN). Last comes the
-model's default picture.
+or a bare model (SM-T970: its default colour). The store keeps a colour
+under some markets' codes only, which need not include this device's, so
+the device's colour is looked for in this order:
+
+1. the device's own code (SM-X910NZEIEUX);
+2. the same code in other markets, the last three letters
+   (SM-X910NZEIEUX -> SM-X910NZEIEUB);
+3. the default product's code with this device's colour letters in it
+   (SM-T970NZKECHN -> SM-T970NDBECHN), in its own and in other markets.
+
+Then comes the model's default picture, and with no picture at all the
+caller keeps its generic icon. A colour can take a few dozen small requests,
+once: the result is cached, and asked for again only when it is missing.
 
 The product code comes from the EFS partition (imei/prodcode.dat; One UI
 reads it as ril.product_code); galaxy-companion-product-code copies it once
 to PRODUCT_CODE_FILE (a profile may name another file). It also gives the
-model of a device without a profile. The image is cached and asked for again
-only when it is missing.
+model of a device without a profile.
 """
 import json
 import os
@@ -36,6 +43,12 @@ TIMEOUT = 20
 RESOLUTION = "330x330"
 PRODUCT_CODE_FILE = "/var/lib/galaxy-companion/product-code"
 CODE_RE = re.compile(r"[A-Z0-9-]{4,24}")
+# Market (CSC) suffixes the store most often keeps colours under, most likely
+# first: Europe, the Americas, Asia. The Tab S9 Ultra's beige is under EUB,
+# XAR, XSA, KOO and INS, not under its EUX or the default product's XID.
+MARKETS = ("EUB", "XAR", "XSA", "KOO", "INS", "EUX", "XEF", "DBT", "XEO",
+           "ITV", "XEU", "PHE", "XXV", "XID", "ZTO", "XME", "XNZ", "TGY",
+           "XTC", "CHN")
 
 
 def cache_dir():
@@ -128,23 +141,49 @@ def _swapped(default_code, model, colours):
     return codes
 
 
-def _cache_names(model, product_code):
-    return ([f"{product_code}.png"] if product_code else []) + ([f"{model}.png"] if model else [])
+def other_markets(code):
+    """The same model, colour and variant in the other MARKETS: a product
+    code ends in its three-letter market (SM-X910NZEI EUX)."""
+    code = (code or "").strip().upper()
+    if len(code) < 11 or not code[-3:].isalpha():
+        return []
+    return [code[:-3] + market for market in MARKETS if code[:-3] + market != code]
+
+
+def _cache_name(model, product_code):
+    """One picture per device: named after its product code when it has one,
+    so a default colour cached before the code was known is not kept for it."""
+    return (product_code or model) + ".png"
 
 
 def cached(model, product_code=""):
     """The cached image for this device, or None."""
     model = (model or "").strip().upper()
     product_code = (product_code or "").strip().upper()
-    for name in _cache_names(model, product_code):
-        path = cache_dir() / name
-        if path.is_file() and path.stat().st_size > 0:
-            return path
+    if not model and not product_code:
+        return None
+    path = cache_dir() / _cache_name(model, product_code)
+    if path.is_file() and path.stat().st_size > 0:
+        return path
+    return None
+
+
+def _first(codes, tried):
+    """The store's product for the first of codes it keeps, or None; codes
+    already asked for are skipped."""
+    for code in codes:
+        if code in tried:
+            continue
+        tried.add(code)
+        found = product(code)
+        if found:
+            return found
     return None
 
 
 def fetch(model, product_code=""):
-    """Download the image into the cache; returns its path. Raises OSError.
+    """Download the image into the cache; returns its path. Raises OSError,
+    and a network error caches nothing, so the next start tries again.
 
     With a model, the product code only picks the colour; without one, the
     model comes from the product code too."""
@@ -152,9 +191,10 @@ def fetch(model, product_code=""):
     product_code = (product_code or "").strip().upper()
     if not model and not product_code:
         raise OSError("neither a model number nor a product code")
-    found, name = None, None
+    tried = set()
+    found = None
     if product_code:
-        found, name = product(product_code), product_code
+        found = _first([product_code] + other_markets(product_code), tried)
     pairs = ([(model, c) for c in colour_candidates(model, product_code)] if model
              else model_candidates(product_code))
     models = list(dict.fromkeys([model] if model else [m for m, _ in pairs]))
@@ -165,15 +205,13 @@ def fetch(model, product_code=""):
         if not default:
             continue
         colours = [c for mm, c in pairs if mm == m]
-        for code in _swapped(default.get("modelCode") or "", m, colours):
-            found = product(code)
-            if found:
-                name = product_code or code
-                break
-        if not found:
-            found, name = default, (m if model else product_code)
+        swapped = _swapped(default.get("modelCode") or "", m, colours)
+        found = (_first(swapped, tried)
+                 or _first([c for code in swapped for c in other_markets(code)], tried)
+                 or default)
     if not found:
         raise OSError(f"Samsung has no picture for {model or product_code}")
+    name = _cache_name(model, product_code)[:-len(".png")]
     images = found.get("images") or []
     image = next((i for i in images if i.get("resolution") == RESOLUTION), images[0])
     url = image.get("url") or ""
