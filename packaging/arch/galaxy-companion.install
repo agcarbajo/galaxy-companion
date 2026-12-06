@@ -1,0 +1,30 @@
+# Mirrors packaging/galaxy-companion/DEBIAN/postinst; pacman's hooks already
+# compile GSettings schemas and reload udev and systemd.
+_enable() {
+	udevadm trigger --action=change --name-match=uinput >/dev/null 2>&1 || true
+	udevadm trigger --action=change --subsystem-match=i2c >/dev/null 2>&1 || true
+	systemctl reload dbus.service >/dev/null 2>&1 || true
+	systemctl enable --now galaxy-companion-spen-pairing.service >/dev/null 2>&1 || true
+	systemctl enable --now galaxy-companion-charge-limit.service >/dev/null 2>&1 || true
+	systemctl enable galaxy-companion-boot-capture.service >/dev/null 2>&1 || true
+	systemctl --global enable galaxy-companion-hardware.service >/dev/null 2>&1 || true
+	systemctl --global enable galaxy-companion-haptics-enable.service >/dev/null 2>&1 || true
+	systemctl --global enable galaxy-companion-extension-recovery.service >/dev/null 2>&1 || true
+	systemctl --global enable galaxy-companion-update-check.timer >/dev/null 2>&1 || true
+}
+
+post_install() {
+	_enable
+}
+
+post_upgrade() {
+	_enable
+	systemctl try-restart galaxy-companion-spen-pairing.service >/dev/null 2>&1 || true
+}
+
+pre_remove() {
+	systemctl disable --now galaxy-companion-spen-pairing.service \
+		galaxy-companion-charge-limit.service galaxy-companion-boot-capture.service >/dev/null 2>&1 || true
+	systemctl --global disable galaxy-companion-hardware.service galaxy-companion-haptics-enable.service \
+		galaxy-companion-extension-recovery.service galaxy-companion-update-check.timer >/dev/null 2>&1 || true
+}

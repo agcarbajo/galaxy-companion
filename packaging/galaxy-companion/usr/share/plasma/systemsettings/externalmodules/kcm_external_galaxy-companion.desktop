@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Service
+TryExec=galaxy-companion-kde
+Exec=galaxy-companion-kde
+Icon=io.github.agcarbajo.GalaxyCompanion
+Categories=Qt;KDE;X-KDE-settings-hardware;
+X-KDE-ServiceTypes=SystemSettingsExternalApp
+X-KDE-System-Settings-Parent-Category=hardware
+X-KDE-Weight=90
+Name=Galaxy Companion
+Comment=S Pen, keyboard cover and vibration for Samsung Galaxy devices
+X-KDE-Keywords=S Pen,Stylus,Pen,Samsung,Galaxy,Keyboard cover,Vibration

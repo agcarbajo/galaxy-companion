@@ -1,0 +1,35 @@
+# Maintainer: JeyKul <77121325+JeyKul@users.noreply.github.com>
+# Arch Linux (ARM) package built straight from this repository's tree:
+#   cd packaging/arch && makepkg -si
+pkgname=galaxy-companion
+pkgver=1.0.1
+pkgrel=3
+pkgdesc="Companion app for Samsung Galaxy devices on mainline Linux (S Pen, keyboard covers, haptics)"
+arch=('any')
+url="https://github.com/agcarbajo/galaxy-companion"
+license=('MIT')
+depends=('python' 'python-dbus' 'python-gobject' 'dconf' 'util-linux' 'polkit')
+optdepends=('gtk4: GNOME app'
+            'libadwaita: GNOME app'
+            'python-markdown-it-py: release notes in the GNOME app'
+            'gnome-shell: S Pen dock, flashlight and haptics extensions'
+            'pyside6: KDE app'
+            'kirigami: KDE app'
+            'kirigami-addons: KDE app'
+            'bluez: S Pen remote features')
+install=galaxy-companion.install
+
+package() {
+	local tree="$startdir/../galaxy-companion"
+	cp -a "$tree/usr" "$pkgdir/"
+	[ -d "$tree/etc" ] && cp -a "$tree/etc" "$pkgdir/"
+	find "$pkgdir" -name __pycache__ -type d -prune -exec rm -rf {} +
+	# The Ubuntu port's own update tool has no use here
+	rm -f "$pkgdir/usr/bin/gts9u-update"
+	# Modes as scripts/build-companion-package.sh sets them: git keeps many
+	# scripts 0644, and everything in bin and libexec is run
+	find "$pkgdir" -type d -exec chmod 0755 {} +
+	find "$pkgdir" -type f -exec chmod 0644 {} +
+	find "$pkgdir/usr/bin" "$pkgdir/usr/libexec" -type f -exec chmod 0755 {} +
+	install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
