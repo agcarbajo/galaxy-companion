@@ -50,4 +50,24 @@ FormCard.FormCardPage {
             onActivated: chargeLimit.request(true, page.charge.levels[currentIndex])
         }
     }
+
+    // What the device does while it sleeps, where the port offers a choice
+    readonly property var sleep: sleepOptions.state
+    FormCard.FormHeader { title: tr("Sleep"); visible: page.sleep.available }
+    FormCard.FormCard {
+        visible: page.sleep.available
+        FormCard.FormSwitchDelegate {
+            text: tr("Lock the screen when sleeping")
+            description: tr("Off, the device goes to sleep a few seconds sooner")
+            checked: page.sleep.lock
+            onToggled: sleepOptions.setLock(checked)
+        }
+        FormCard.FormSwitchDelegate {
+            visible: page.sleep.wifi
+            text: tr("Stay connected to Wi-Fi while sleeping")
+            description: page.sleep.error || tr("Messages arrive while the screen is off, but the battery lasts about a third as long")
+            checked: page.sleep.stayConnected
+            onToggled: sleepOptions.setStayConnected(checked)
+        }
+    }
 }

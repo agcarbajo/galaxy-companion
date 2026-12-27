@@ -22,7 +22,8 @@ class FingerprintState:
         self.last_contact = None
         self.data = dict(mode=mode, finger=finger, status="starting", remaining=IDLE_SECONDS,
                          accepted=0, coverage=0, stages=0, total_stages=18,
-                         retries=0, aggregates=False, contact_seen=False, feedback="place", prints=[])
+                         retries=0, aggregates=False, contact_seen=False, feedback="place", prints=[],
+                         finger_down=False)
 
     def touch(self):
         self.deadline = self.clock() + IDLE_SECONDS
@@ -53,10 +54,12 @@ class FingerprintState:
     def event(self, event):
         kind = event.get("event")
         if kind == "touch":
+            self.data["finger_down"] = True
             self.data["contact_seen"] = True
             self.touch()
             self.data["feedback"] = "hold"
         elif kind == "lift":
+            self.data["finger_down"] = False
             if self.data["feedback"] == "hold":
                 self.data["feedback"] = "place"
         elif kind == "ready":

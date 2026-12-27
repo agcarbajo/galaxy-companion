@@ -1,0 +1,26 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Sleep options that need root.
+
+    galaxy-companion-sleep wifi off|wow    from the app, through pkexec
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
+from galaxy_companion import sleep_options  # noqa: E402
+
+
+def main(argv):
+    if argv[1:2] == ["wifi"] and len(argv) == 3 and argv[2] in sleep_options.WIFI_MODES:
+        if not sleep_options.has_wifi():
+            print("this device has no Wi-Fi sleep option", file=sys.stderr)
+            return 1
+        sleep_options.write_wifi_mode(argv[2])
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

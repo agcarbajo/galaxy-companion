@@ -67,6 +67,14 @@ own package, under `/usr/share/galaxy-companion/devices/<id>.json`.
 | `notification-led` | LED page: rules for a multicolour status LED (notifications per app, battery, charging, media), quiet hours | no |
 | `charge-limit` | "Other" page: stop charging at a chosen level | no |
 | `bixby-key` | "Other" page: single, double and long press of the Bixby button, with the S Pen's actions | no |
+| `stock-firmware` | Stock firmware page: Samsung's firmware for the parts of a port taken from it ([below](#stock-firmware)) | no |
+| `usb-gadget` | USB Gadgets page: what the device is to a computer, through the port's gadget daemon ([below](#usb-gadgets)) | the daemon on the bus |
+| `sleep-options` | "Other" page: lock the screen when sleeping, Wi-Fi while asleep ([below](#sleep-options)) | no |
+
+`updates` with `"backend": "pacman"` instead of a GitHub repository gives the
+System updates page ([below](#system-updates-through-pacman)); a `fingerprint`
+profile with a `fingerprint.sensor` enrolls full screen
+([below](#under-display-fingerprint-readers)).
 
 The S Pen page appears with `spen` plus `spen-dock` or `spen-remote`: a bare
 digitizer has nothing to configure. A leading minus (`"-haptics"`) removes a
@@ -133,7 +141,19 @@ All sections are optional; only the ones a listed feature needs are read.
               "root_label": "UBTS9U_UFS",
               "required_packages": ["ubuntu-gts9u-device", "ubuntu-gts9u-hardware"],
               "offline_unit": "gts9u-offline-update.service",
-              "lock": "/run/lock/gts9u-boot.lock"}
+              "lock": "/run/lock/gts9u-boot.lock"},
+  // or, for a port that ships as an Arch Linux package repository:
+  // "updates": {"backend": "pacman", "meta_package": "gts7xl-device"},
+  "stock_firmware": {"keep": ["vendor", "system"],          // images to keep from super
+                     "after": ["/usr/local/sbin/gts7xl-stock-blobs"]},  // hooks, run as root
+  "usb_gadget": {"bus_name": "org.gts7xl.Gadget",           // system bus name of the daemon
+                 "object_path": "/org/gts7xl/Gadget",       // default: from bus_name
+                 "interface": "org.gts7xl.Gadget"},         // default: bus_name
+  "fingerprint": {"sensor": {"x": 0.9502, "y": 0.5,         // centre, fractions of the panel
+                             "diameter": 0.0341},           // fraction of its long side
+                  "native": "landscape",                    // orientation x/y are given in
+                  "animations": "/var/lib/gts7xl-fp-ui"},   // the maker's Lottie files, optional
+  "sleep": {"wifi_config": "/etc/gts7xl/sleep.conf"}        // see "Sleep options"
 }
 ```
 
@@ -231,3 +251,79 @@ With "Custom conditions" on (LED page → Advanced), two more situations exist:
   logout.
 - **A command succeeds**: the backend runs it with `sh -c` as the user every
   30-3600 s (10 s timeout); the rule holds while the last run exited 0.
+
+## Stock firmware
+
+Some ports run a few of Samsung's own programs (a GPS daemon, a fingerprint
+HAL) taken from the stock firmware, which they may not redistribute. With
+`stock-firmware` and the device's `model`, the Stock firmware page downloads
+the newest firmware for the device's region from Samsung's update servers
+(the protocol Samsung's own tools use), or takes a file the person downloaded
+(the firmware zip or its `AP_….tar.md5`), checks it, and unpacks the logical
+partitions listed in `stock_firmware.keep` from its super image into
+`/var/lib/galaxy-companion/stock/<name>.img`; the rest is deleted. Then every
+program in `stock_firmware.after` runs as root with
+`GALAXY_COMPANION_STOCK=/var/lib/galaxy-companion/stock`: that is where a port
+builds its own files from the images. "Refresh device files" runs the hooks
+again, for example after a port update that needs more files. Everything runs
+in `galaxy-companion-stock-firmware` through pkexec, one job at a time.
+
+## System updates through pacman
+
+`"updates": {"backend": "pacman", "meta_package": "..."}` replaces the GitHub
+release updates with the System updates page: pending updates come from
+`checkupdates` (pacman-contrib, which needs fakeroot; no root), and "Update
+now" runs `galaxy-companion-pacman-update` through pkexec: `pacman -Syu`, then
+`pacman -S --needed <meta_package>` so everything the device needs stays
+installed, then the stock firmware hooks if a firmware is stored. Galaxy
+Companion's own update check stands aside on such a port and says it updates
+with the system.
+
+## USB Gadgets
+
+The page talks to a daemon of the port that owns the USB gadget (configfs);
+the profile names it in `usb_gadget`. The page appears while that name is on
+the system bus. The daemon provides, on `object_path` / `interface`:
+
+- `GetState() → s`: JSON with `functions` (name → `{"label", "enabled"}`, and
+  optionally `"description"`), `storage` (`null` or `{"name", "cdrom"}`),
+  `udc_state` (as in `/sys/class/udc/*/state`), `speed`, `data_role`
+  (`"host"` while a device is plugged into this one) and optionally
+  `network_address`.
+- `SetFunctions(as)`: the functions to enable; the gadget is rebuilt.
+- `SetStorage(h fd, s path, b cdrom)`: share the opened file as a disk (or a
+  read-only CD-ROM); the app opens it, so only files the person can read work.
+- `EjectStorage()`.
+- signal `Changed(s)`: the same JSON, whenever the state changes.
+
+The daemon decides with polkit who may change the gadget. Known function names
+(`serial`, `network`, `storage`, `pen`, `keyboard`, `touchpad`, `audio`,
+`midi`, `display`) get an icon, a translated explanation and the profiles on
+the page; others are shown with their `label` and `description`.
+
+## Under-display fingerprint readers
+
+`fingerprint.sensor` says where an optical sensor under the screen is, in the
+panel's `native` orientation; the KDE app maps it to the current rotation.
+Adding a finger then opens a full-screen window: how much is scanned on the
+side away from the sensor and what to do (touch, hold still, lift, touch again,
+the edges) right above it. If `fingerprint.animations` holds the maker's
+Lottie files (`fingerprint_registration_progress.json`,
+`fingerprint_error_move.json`), and QtLottie is installed, those draw the
+progress; otherwise a ring does. Lighting the sensor itself is the port's job
+(an overlay and the panel's brightness).
+
+## Sleep options
+
+`sleep-options` adds a Sleep section to the "Other" page:
+
+- Lock the screen when sleeping: the desktop's own setting (Plasma's
+  `LockOnResume` in kscreenlockerrc, GNOME's `lock-enabled`), per user. With
+  it off the device suspends a little sooner, as the lock screen is not built
+  first.
+- With `sleep.wifi_config`, Wi-Fi while asleep: the file is the port's, a
+  shell-style file its sleep hook reads, and the app sets one line in it,
+  `WIFI_IN_SLEEP=off` (Wi-Fi off for the sleep, back after wake) or
+  `WIFI_IN_SLEEP=wow` (stay connected and wake for incoming packets), through
+  `galaxy-companion-sleep` and pkexec. Other lines are kept.
+

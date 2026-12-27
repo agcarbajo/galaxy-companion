@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+    A full pacman -Syu as root: asks for an administrator's password.
+-->
+<policyconfig>
+  <vendor>Galaxy Companion</vendor>
+  <vendor_url>https://github.com/agcarbajo/galaxy-companion</vendor_url>
+
+  <action id="io.github.agcarbajo.GalaxyCompanion.pacman-update">
+    <description>Install system updates</description>
+    <description xml:lang="es">Instalar actualizaciones del sistema</description>
+    <message>Authentication is required to install system updates</message>
+    <message xml:lang="es">Se necesita autenticación para instalar actualizaciones del sistema</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/galaxy-companion-pacman-update</annotate>
+  </action>
+</policyconfig>

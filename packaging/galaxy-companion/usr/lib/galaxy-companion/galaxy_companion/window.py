@@ -14,6 +14,9 @@ from .fingerprint_page import FingerprintPage
 from .home_page import HomePage
 from .led_page import LedPage
 from . import other_page
+from . import stock_page
+from . import usb_gadget_page
+from . import sysupdate_page
 from . import page_models
 from .page_models import GESTURES, KEYS, compatible_keyboards  # noqa: F401  (still importable from here)
 from .update_page import UpdatePage
@@ -37,7 +40,9 @@ SWITCHER_ENTRY_WIDTH = 104
 PAGE_ICONS = {
     "home": "go-home-symbolic", "pen": "input-tablet-symbolic", "keyboard": "input-keyboard-symbolic",
     "haptics": "phone-symbolic", "led": "galaxy-companion-led-symbolic", "dualboot": "drive-multidisk-symbolic",
-    "fingerprint": "auth-fingerprint-symbolic", "other": "view-more-symbolic",
+    "fingerprint": "auth-fingerprint-symbolic", "stockfirmware": "drive-harddisk-symbolic",
+    "systemupdates": "software-update-available-symbolic", "usbgadget": "drive-removable-media-symbolic",
+    "other": "view-more-symbolic",
     "updates": "software-update-available-symbolic",
 }
 
@@ -189,6 +194,9 @@ class CompanionWindow(Adw.ApplicationWindow):
             "home": self._home_page, "pen": self._pen_page, "keyboard": self._keyboard_page,
             "haptics": self._haptics_page, "led": lambda: LedPage(self), "dualboot": self._system_page,
             "fingerprint": self._fingerprint_page, "other": lambda: other_page.OtherPage(self),
+            "usbgadget": lambda: usb_gadget_page.UsbGadgetPage(self),
+            "stockfirmware": lambda: stock_page.StockFirmwarePage(self),
+            "systemupdates": lambda: sysupdate_page.SystemUpdatesPage(self),
             "updates": self._update_page,
         }
         for name in page_models.pages(self.device):

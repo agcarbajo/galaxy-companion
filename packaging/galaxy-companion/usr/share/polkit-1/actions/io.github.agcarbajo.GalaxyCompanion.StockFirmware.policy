@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+    Downloads Samsung's firmware for this device and runs the port's hooks as
+    root, so it asks for an administrator's password.
+-->
+<policyconfig>
+  <vendor>Galaxy Companion</vendor>
+  <vendor_url>https://github.com/agcarbajo/galaxy-companion</vendor_url>
+
+  <action id="io.github.agcarbajo.GalaxyCompanion.stock-firmware">
+    <description>Download the device's stock firmware</description>
+    <description xml:lang="es">Descargar el firmware original del dispositivo</description>
+    <message>Authentication is required to download the stock firmware and take the device's files from it</message>
+    <message xml:lang="es">Se necesita autenticación para descargar el firmware original y extraer los archivos del dispositivo</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/galaxy-companion-stock-firmware</annotate>
+  </action>
+</policyconfig>

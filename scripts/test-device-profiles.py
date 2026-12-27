@@ -81,9 +81,9 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual((found.id, found.form_factor), ("gts7xlwifi", "tablet"))
         self.assertFalse(found.generic)
         for feature in ("spen", "spen-dock", "spen-remote", "keyboard-cover", "haptics",
-                        "flashlight"):
+                        "flashlight", "fingerprint", "stock-firmware", "usb-gadget", "sleep-options"):
             self.assertTrue(found.has(feature), feature)
-        self.assertFalse(found.has("fingerprint"))
+        self.assertEqual(found.updates.get("backend"), "pacman")
 
     def test_galaxy_s9_plus_is_a_phone_with_haptics_led_and_charge_limit(self):
         found = self.resolve(("samsung,star2lte", "samsung,exynos9810"), "Samsung Galaxy S9+ (SM-G965F)",
@@ -183,9 +183,11 @@ class WindowPageTests(unittest.TestCase):
         self.assertEqual([p for p in pages if p != "dualboot"], expected)
 
     def test_tab_s7_plus_pages(self):
-        # Fingerprint reader not driven by the port yet; the flashlight lives
-        # in Quick Settings.
-        self.assertEqual(self.pages("gts7xlwifi"), ["home", "pen", "keyboard", "haptics"])
+        # The flashlight lives in Quick Settings. Stock firmware needs its helper
+        # installed, USB Gadgets the port's daemon and System updates pacman:
+        # those depend on the machine running the test. Sleep options make "Other".
+        pages = [p for p in self.pages("gts7xlwifi") if p not in ("stockfirmware", "usbgadget", "systemupdates")]
+        self.assertEqual(pages, ["home", "pen", "keyboard", "haptics", "fingerprint", "other"])
 
     def test_galaxy_s9_plus_pages(self):
         pages = self.pages("star2lte")

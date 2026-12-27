@@ -1,14 +1,18 @@
 # Galaxy Companion
 
-Native GNOME settings application for Samsung Galaxy phones and tablets running a
-mainline Linux kernel, with Ubuntu and GNOME as the first target.
+Native settings application for Samsung Galaxy phones and tablets running a
+mainline Linux kernel, for GNOME and KDE Plasma, with Ubuntu as the first target
+and Arch Linux ports also supported.
 
 <img width="1082" height="882" alt="image" src="https://github.com/user-attachments/assets/aad82912-213a-44b0-af1f-35359322b405" />
 
 It shows a page for each piece of hardware the device has (S Pen, keyboard cover,
-vibration motor, fingerprint reader, status LED, dual boot, system updates), a
-home page with the device name, model, processor and memory, and other options
-such as a battery charge limit where the device supports them.
+vibration motor, fingerprint reader, status LED, dual boot, system updates, USB
+gadget modes), a home page with the device name, model, processor and memory, and
+other options such as a battery charge limit or what the device does while it
+sleeps, where the device supports them. A port that needs parts of Samsung's
+stock firmware can let Galaxy Companion download it from Samsung. What each page
+needs from a port is in [docs/device-profiles.md](docs/device-profiles.md).
 
 ## Compatible devices
 
@@ -52,6 +56,10 @@ the ZIP carries (`UPDATE/updater.pyz`), either because the ZIP is the port's
 published release or because the user confirmed a local file by its complete
 SHA-256. The contract a port's backend has to meet is in
 [docs/galaxy-companion.md](docs/galaxy-companion.md#system-updates).
+
+A port that ships as an Arch Linux package repository uses the **System updates**
+page instead: pacman updates the whole system together with the device's own
+packages, and Galaxy Companion updates with it ([details](docs/device-profiles.md#system-updates-through-pacman)).
 
 ## Adding a device
 

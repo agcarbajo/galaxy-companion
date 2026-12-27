@@ -19,5 +19,4 @@ Keywords[it]=S Pen;Stilo;Tastiera;Samsung;Vibrazione;Impronta;Galaxy;
 Keywords[pt]=S Pen;Caneta;Teclado;Samsung;Vibração;Impressão digital;Galaxy;
 StartupNotify=true
 OnlyShowIn=KDE;
-DBusActivatable=true
 X-GNOME-UsesNotifications=true

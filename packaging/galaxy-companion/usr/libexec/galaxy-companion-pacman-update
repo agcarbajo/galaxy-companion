@@ -1,0 +1,46 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""System update through pacman (-Syu, the device's meta package, then the
+port's stock firmware hooks).  Runs as root, from the app through pkexec.
+
+    galaxy-companion-pacman-update [--progress-json]
+"""
+import fcntl
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
+from galaxy_companion import pacman_update  # noqa: E402
+
+
+def main():
+    as_json = "--progress-json" in sys.argv[1:]
+
+    def emit(**event):
+        print(json.dumps(event) if as_json else
+              " ".join(str(v) for v in (event.get("stage"), event.get("message")) if v), flush=True)
+
+    if os.geteuid():
+        print("run as root", file=sys.stderr)
+        return 1
+    if not pacman_update.available():
+        emit(stage="error", message="This device does not update through pacman")
+        return 1
+    lock = open("/run/lock/galaxy-companion-pacman-update", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        emit(stage="error", message="An update is already running")
+        return 1
+    try:
+        pacman_update.upgrade(emit)
+    except Exception as error:
+        emit(stage="error", message=str(error))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

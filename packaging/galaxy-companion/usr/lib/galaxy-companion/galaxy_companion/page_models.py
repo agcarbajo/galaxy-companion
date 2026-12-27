@@ -8,7 +8,7 @@ settings.  Each front end draws them its own way.
 
 from gi.repository import Gio, GLib
 
-from . import boot_sets, charge_limit, update_bundle
+from . import boot_sets, charge_limit, pacman_update, sleep_options, stock_firmware, update_bundle, usb_gadget
 from .actions import action_for, action_label
 from .fingerprint_state import FINGERS
 from .i18n import N_, _
@@ -19,13 +19,14 @@ from .spen_status import remote_status_phase
 
 PAGE_TITLES = {
     "home": N_("Home"), "pen": "S Pen", "keyboard": N_("Cover keyboard"), "haptics": N_("Haptics"),
-    "led": "LED", "dualboot": N_("Dualboot"), "fingerprint": N_("Fingerprint"), "other": N_("Other"),
+    "led": "LED", "dualboot": N_("Dualboot"), "fingerprint": N_("Fingerprint"), "usbgadget": N_("USB Gadgets"), "stockfirmware": N_("Stock firmware"),
+    "systemupdates": N_("System updates"), "other": N_("Other"),
     "updates": N_("Updates"),
 }
 
 
 def has_other_options(device):
-    return charge_limit.available() or device.has("bixby-key")
+    return charge_limit.available() or device.has("bixby-key") or sleep_options.available(device)
 
 
 def pages(device):
@@ -46,6 +47,12 @@ def pages(device):
         found.append("dualboot")
     if has("fingerprint"):
         found.append("fingerprint")
+    if usb_gadget.available(device):
+        found.append("usbgadget")
+    if stock_firmware.available(device):
+        found.append("stockfirmware")
+    if pacman_update.available(device):
+        found.append("systemupdates")
     if has_other_options(device):
         found.append("other")
     if update_bundle.supported():
@@ -377,6 +384,8 @@ def fingerprint_error(error):
         return _("No saved fingerprints were found. Add one first.")
     if error == "AlreadyEnrolled":
         return _("That finger is already registered, or all ten spaces are occupied.")
+    if error in ("ServiceUnknown", "NoSuchDevice"):
+        return _("No fingerprint reader is available: fprintd or this device's reader driver is not installed.")
     return _("The reader could not complete the request. Try again; details are saved in Diagnostics.")
 
 
@@ -447,6 +456,8 @@ def fingerprint_operation(state, running):
         "cancel_visible": running, "cancel_sensitive": status != "stopping",
         "fraction": fraction, "progress_text": progress_text, "samples": samples,
         "matched": matched,
+        "status": status, "feedback": state.get("feedback", ""),
+        "finger_down": bool(state.get("finger_down")),
         "log_line": (f"{status} · {state.get('last_result', '')} · {state['coverage']}% · "
                      f"{state['accepted']} · {state['retries']}"),
     }

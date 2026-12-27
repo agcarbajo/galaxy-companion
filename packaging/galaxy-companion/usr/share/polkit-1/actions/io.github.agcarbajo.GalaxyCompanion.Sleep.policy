@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+    Wi-Fi on or off while the device sleeps; like a power
+    profile, the person at the device may change it without a password.
+-->
+<policyconfig>
+  <vendor>Galaxy Companion</vendor>
+  <vendor_url>https://github.com/agcarbajo/galaxy-companion</vendor_url>
+
+  <action id="io.github.agcarbajo.GalaxyCompanion.sleep">
+    <description>Change what the device does while it sleeps</description>
+    <description xml:lang="es">Cambiar lo que hace el dispositivo mientras duerme</description>
+    <message>Authentication is required to change what the device does while it sleeps</message>
+    <message xml:lang="es">Se necesita autenticación para cambiar lo que hace el dispositivo mientras duerme</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/galaxy-companion-sleep</annotate>
+  </action>
+</policyconfig>

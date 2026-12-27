@@ -1,0 +1,70 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Stock firmware download.  Runs as root, from the app through pkexec.
+
+    galaxy-companion-stock-firmware [--progress-json] fetch [--force]
+    galaxy-companion-stock-firmware [--progress-json] import FILE
+    galaxy-companion-stock-firmware [--progress-json] hooks
+    galaxy-companion-stock-firmware [--progress-json] remove
+"""
+import fcntl
+import json
+import os
+import sys
+from pathlib import Path
+
+# Installed: /usr/libexec next to /usr/lib/galaxy-companion; same from a checkout.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "galaxy-companion"))
+from galaxy_companion import stock_firmware  # noqa: E402
+
+
+def main():
+    args = sys.argv[1:]
+    as_json = "--progress-json" in args
+    args = [a for a in args if a != "--progress-json"]
+
+    def emit(**event):
+        if as_json:
+            print(json.dumps(event), flush=True)
+        elif "completed" in event:
+            print(f"\r{event['stage']}: {event['completed'] * 100 // max(1, event['total'])} %", end="", flush=True)
+        else:
+            print(stock_firmware.describe(event), flush=True)
+
+    if os.geteuid():
+        print("run as root", file=sys.stderr)
+        return 1
+    if not stock_firmware.available():
+        emit(stage="error", message="This device has no stock firmware support")
+        return 1
+    os.umask(0o022)
+    os.makedirs(stock_firmware.STORE, mode=0o755, exist_ok=True)
+    # One job at a time: they share the work directory
+    lock = open(stock_firmware.STORE + "/.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        emit(stage="error", message="Another stock firmware job is still running")
+        return 1
+    job = stock_firmware.Job(emit)
+    try:
+        if args[:1] == ["fetch"]:
+            job.fetch(force="--force" in args)
+        elif args[:1] == ["import"] and len(args) == 2:
+            job.import_file(args[1])
+        elif args[:1] == ["hooks"]:
+            job.hooks()
+            emit(stage="done")
+        elif args[:1] == ["remove"]:
+            job.remove()
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except Exception as error:
+        emit(stage="error", message=str(error))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

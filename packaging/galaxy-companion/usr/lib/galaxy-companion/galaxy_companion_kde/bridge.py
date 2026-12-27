@@ -15,7 +15,8 @@ from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 from galaxy_companion import (VERSION, boot_sets, charge_limit, device, device_image, keyboard_diagnostics,
-                              keys, led_rules, page_models, system_summary)
+                              keys, led_rules, page_models, pacman_update, sleep_options, stock_firmware, system_summary,
+                              usb_gadget)
 from galaxy_companion.actions import actions_for
 from galaxy_companion.app_update_flow import AppUpdateFlow, schedule_weekly_checks
 from galaxy_companion.fingerprint import FingerprintManager
@@ -34,6 +35,8 @@ PAGE_ICONS = {
     "home": "go-home-symbolic", "pen": "galaxy-companion-spen-symbolic", "keyboard": "input-keyboard-symbolic",
     "haptics": "galaxy-companion-vibration-symbolic", "led": "galaxy-companion-led-symbolic",
     "dualboot": "drive-multidisk-symbolic", "fingerprint": "fingerprint-symbolic",
+    "stockfirmware": "drive-harddisk-symbolic", "systemupdates": "system-software-update-symbolic",
+    "usbgadget": "drive-removable-media-usb",
     "other": "view-more-symbolic", "updates": "update-none-symbolic",
 }
 
@@ -509,6 +512,27 @@ class DualBoot(QObject):
         return False
 
 
+def _kscreen_rotation():
+    """KScreen's rotation of the built-in panel (DSI): 1 none, 2 left, 4 inverted, 8 right."""
+    import re
+    import subprocess
+    try:
+        out = subprocess.run(["kscreen-doctor", "-o"], capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 1
+    out = re.sub(r"\x1b\[[0-9;]*m", "", out)
+    builtin = False
+    for line in out.splitlines():
+        if "Output:" in line:
+            builtin = "DSI" in line or "eDP" in line
+        elif builtin and "Rotation:" in line:
+            try:
+                return int(line.split("Rotation:")[1].split()[0])
+            except (IndexError, ValueError):
+                return 1
+    return 1
+
+
 class Fingerprint(QObject):
     """The fingerprint page (FingerprintManager, page_models' fingerprint view)."""
 
@@ -590,6 +614,30 @@ class Fingerprint(QObject):
                 self._log.append(self.manager.log_path)
             self.refresh()
         self.changed.emit()
+
+    @Slot(result="QVariantMap")
+    def sensor(self):
+        """Where the under-display sensor is on the screen right now, for the full-screen
+        enroll view: x, y as fractions of the screen, diameter as a fraction of its long
+        side; animations: Samsung's Lottie files if they were extracted and QtLottie exists."""
+        fp = device.current().fingerprint or {}
+        geo = fp.get("sensor")
+        if not geo:
+            return {"available": False}
+        x, y = geo["x"], geo["y"]
+        rotation = _kscreen_rotation()          # 1 none, 2 left, 4 inverted, 8 right
+        if rotation == 2:
+            x, y = 1 - y, x
+        elif rotation == 4:
+            x, y = 1 - x, 1 - y
+        elif rotation == 8:
+            x, y = y, 1 - x
+        anim = fp.get("animations", "")
+        lottie = any(os.path.isdir(os.path.join(d, "Qt/labs/lottieqt"))
+                     for d in ("/usr/lib/qt6/qml", "/usr/lib/qml", "/usr/lib64/qt6/qml"))
+        has_anim = bool(anim) and os.path.isfile(os.path.join(anim, "fingerprint_registration_progress.json"))
+        return {"available": True, "x": x, "y": y, "diameter": geo["diameter"],
+                "animations": QUrl.fromLocalFile(anim).toString() if has_anim and lottie else ""}
 
     @Slot(result=str)
     def deleteQuestion(self):
@@ -755,6 +803,141 @@ class ChargeLimit(QObject):
             self._error = "" if ok else _("Couldn't change the charge limit")
             self.changed.emit()
         charge_limit.request(enabled, limit, done)
+
+
+class SleepOptions(QObject):
+    """Lock on sleep and Wi-Fi while asleep (sleep_options)."""
+
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._error = ""
+
+    @Property("QVariantMap", notify=changed)
+    def state(self):
+        return {"available": sleep_options.available(), "wifi": sleep_options.has_wifi(),
+                "lock": sleep_options.lock_on_sleep(), "stayConnected": sleep_options.wifi_mode() == "wow",
+                "error": self._error}
+
+    @Slot(bool)
+    def setLock(self, on):
+        sleep_options.set_lock_on_sleep(on)
+        self.changed.emit()
+
+    @Slot(bool)
+    def setStayConnected(self, on):
+        def done(ok):
+            self._error = "" if ok else _("Couldn't change the Wi-Fi setting")
+            self.changed.emit()
+        sleep_options.request_wifi("wow" if on else "off", done)
+
+
+class StockFirmware(QObject):
+    """Samsung's stock firmware for the port's blobs (stock_firmware.Flow)."""
+
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._flow = stock_firmware.Flow(self.changed.emit)
+
+    @Property("QVariantMap", notify=changed)
+    def state(self):
+        flow = self._flow
+        return {"available": stock_firmware.available(), "busy": flow.busy, "stored": flow.stored,
+                "summary": flow.error or (flow.text if flow.busy else flow.summary),
+                "error": bool(flow.error), "fraction": -1 if flow.fraction is None else flow.fraction}
+
+    @Slot()
+    def download(self):
+        self._flow.download()
+
+    @Slot(str)
+    def useFile(self, url):
+        path = QUrl(url).toLocalFile() if url.startswith("file:") else url
+        if path:
+            self._flow.use_file(path)
+
+    @Slot()
+    def remove(self):
+        self._flow.remove()
+
+    @Slot()
+    def refresh(self):
+        self._flow.refresh()
+
+
+class PacmanUpdate(QObject):
+    """System updates through pacman (pacman_update.Flow)."""
+
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._flow = pacman_update.Flow(self.changed.emit)
+        if pacman_update.available():
+            self._flow.check()
+
+    @Property("QVariantMap", notify=changed)
+    def state(self):
+        flow = self._flow
+        return {"available": pacman_update.available(), "busy": flow.busy, "summary": flow.summary,
+                "error": bool(flow.error), "pending": len(flow.updates or [])}
+
+    @Slot()
+    def check(self):
+        self._flow.check()
+
+    @Slot()
+    def install(self):
+        self._flow.install()
+
+
+class UsbGadget(QObject):
+    """USB Gadgets (usb_gadget.Client)."""
+
+    changed = Signal()
+    message = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self._client = None
+
+    def _ensure(self):
+        # Only on a device with the feature: the page builds it on first use
+        if self._client is None:
+            self._client = usb_gadget.Client(self.changed.emit, self.message.emit)
+        return self._client
+
+    @Property("QVariantMap", notify=changed)
+    def state(self):
+        c = self._ensure()
+        title, subtitle = usb_gadget.storage_text(c.state)
+        return {"link": usb_gadget.link_text(c.state),
+                "functions": [{"name": n, "label": l, "subtitle": s, "icon": i, "enabled": e}
+                              for n, l, s, i, e in c.functions()],
+                "profiles": [_(label) for label, _funcs in usb_gadget.PROFILES],
+                "storageTitle": title, "storageSubtitle": subtitle,
+                "shared": bool((c.state or {}).get("storage"))}
+
+    @Slot(str, bool)
+    def toggle(self, name, on):
+        self._ensure().toggle(name, on)
+
+    @Slot(int)
+    def useProfile(self, index):
+        self._ensure().use_profile(index)
+
+    @Slot(str, bool)
+    def share(self, url, cdrom):
+        path = QUrl(url).toLocalFile() if url.startswith("file:") else url
+        if path:
+            self._ensure().share(path, cdrom)
+
+    @Slot()
+    def eject(self):
+        self._ensure().eject()
 
 
 class KeyboardReport(QObject):

@@ -19,8 +19,24 @@
     "keyboard-cover",
     "haptics",
     "flashlight",
-    "-fingerprint"
+    "fingerprint",
+    "stock-firmware",
+    "usb-gadget",
+    "sleep-options"
   ],
+  "stock_firmware": {
+    "keep": [
+      "vendor",
+      "system"
+    ],
+    "after": [
+      "/usr/local/sbin/gts7xl-stock-blobs"
+    ]
+  },
+  "updates": {
+    "backend": "pacman",
+    "meta_package": "gts7xl-device"
+  },
   "port": {
     "name": "gts7xl-mainline (Arch Linux ARM)",
     "website": "https://github.com/JeyKul/gts7xl-mainline",
@@ -53,5 +69,20 @@
   },
   "flashlight": {
     "led": "white:flash"
+  },
+  "fingerprint": {
+    "sensor": {
+      "x": 0.9502,
+      "y": 0.5,
+      "diameter": 0.0341
+    },
+    "native": "landscape",
+    "animations": "/var/lib/gts7xl-fp-ui"
+  },
+  "sleep": {
+    "wifi_config": "/etc/gts7xl/sleep.conf"
+  },
+  "usb_gadget": {
+    "bus_name": "org.gts7xl.Gadget"
   }
 }

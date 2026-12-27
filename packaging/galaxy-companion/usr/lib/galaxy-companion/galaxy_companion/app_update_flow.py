@@ -91,6 +91,9 @@ class AppUpdateFlow:
                 self.info = info
                 self.subtitle = _("Version {version} is available").format(version=info["version"])
                 self._button(_("Update"), self.download, suggested=True)
+            elif info is None:     # a pacman port: Companion updates with the system
+                self._idle(installed, _("Version {version} · Updates with the system").format(
+                    version=app_update.shown_version(installed)))
             else:
                 self._idle(installed, _("Version {version} · Up to date").format(
                     version=app_update.shown_version(installed)))

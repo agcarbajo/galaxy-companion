@@ -168,6 +168,9 @@ def latest():
 
 def check():
     """(info, available) for the newest release against what is installed."""
+    from . import pacman_update
+    if pacman_update.manages_app():
+        return None, False        # updates with the system through pacman
     info = latest()
     return info, newer(info["version"], installed())
 

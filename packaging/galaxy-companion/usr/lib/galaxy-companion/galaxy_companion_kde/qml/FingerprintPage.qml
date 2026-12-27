@@ -17,6 +17,27 @@ FormCard.FormCardPage {
 
     Component.onCompleted: fingerprint.refresh()
 
+    // Under-display readers enroll full screen, the way the stock UI does
+    property var enrollSensor: ({})
+    property bool enrollOpen: false
+    function startEnroll(finger) {
+        enrollSensor = fingerprint.sensor()
+        enrollOpen = enrollSensor.available === true
+        fingerprint.begin("enroll", finger)
+    }
+    Loader {
+        Layout.preferredHeight: 0
+        active: page.enrollOpen
+        sourceComponent: EnrollWindow {
+            op: page.op
+            sensor: page.enrollSensor
+            fraction: page.op.fraction || 0
+            onCancelRequested: fingerprint.cancel()
+            onCloseRequested: page.enrollOpen = false
+            Component.onCompleted: show()
+        }
+    }
+
     FormCard.FormCard {
         Layout.topMargin: Kirigami.Units.largeSpacing
         FormCard.FormButtonDelegate {
@@ -179,7 +200,7 @@ FormCard.FormCardPage {
                     icon.name: "go-next-symbolic"
                     onClicked: {
                         fingerDialog.close()
-                        fingerprint.begin("enroll", modelData.finger)
+                        page.startEnroll(modelData.finger)
                     }
                 }
             }

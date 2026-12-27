@@ -9,7 +9,9 @@ arch=('any')
 url="https://github.com/agcarbajo/galaxy-companion"
 license=('MIT')
 depends=('python' 'python-dbus' 'python-gobject' 'dconf' 'util-linux' 'polkit')
-optdepends=('gtk4: GNOME app'
+optdepends=('pacman-contrib: system updates through pacman (checkupdates)'
+            'fakeroot: checkupdates needs it'
+            'gtk4: GNOME app'
             'libadwaita: GNOME app'
             'python-markdown-it-py: release notes in the GNOME app'
             'gnome-shell: S Pen dock, flashlight and haptics extensions'
